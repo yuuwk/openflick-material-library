@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+.env*
+!.env.example
+configs/*.local.yaml
+runtime/
+test-results/
+playwright-report/
+src/generated/
+*.tsbuildinfo
+next-env.d.ts
+*.log
+.DS_Store

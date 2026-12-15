@@ -1,0 +1,67 @@
+database:
+  host: localhost
+  port: 5432
+  username: postgres
+  password: ${DB_PASSWORD}
+  database: openflick_material
+  schema: public
+  ssl: false
+  poolSize: 20
+snowflake:
+  datacenterId: 1
+  workerId: ${SNOWFLAKE_WORKER_ID}
+  epoch: 1767225600000
+openflick:
+  baseUrl: ${OPENFLICK_BASE_URL}
+  internalBaseUrl: ${OPENFLICK_INTERNAL_URL}
+  authPath: /api/internal/material-center/authenticate
+  serviceSecret: ${OPENFLICK_SERVICE_SECRET}
+  timeout: 15000
+oss:
+  region: ${OSS_REGION}
+  endpoint: ${OSS_ENDPOINT}
+  bucket: ${OSS_BUCKET}
+  accessKeyId: ${OSS_ACCESS_KEY_ID}
+  accessKeySecret: ${OSS_ACCESS_KEY_SECRET}
+  prefix: material-center/
+  signedUrlExpireSeconds: 3600
+tavily:
+  baseUrl: https://api.tavily.com
+  apiKey: ${TAVILY_API_KEY}
+  searchDepth: advanced
+  maxResults: 15
+  timeout: 60000
+vision:
+  baseUrl: https://ark.cn-beijing.volces.com/api/v3
+  apiKey: ${ARK_API_KEY}
+  model: doubao-seed-2-0-lite-260428
+  timeout: 140000
+  maxOutputTokens: 2048
+embedding:
+  baseUrl: https://generativelanguage.googleapis.com/v1beta
+  apiKey: ${GEMINI_API_KEY}
+  model: gemini-embedding-001
+  dimensions: 768
+  timeout: 140000
+# 与主站原物料库计价口径一致，人民币，仅统计，不扣款
+pricing:
+  tavilyPerCall: 0.1152
+  visionInputPerMillion: 1.2
+  visionOutputPerMillion: 7.2
+  embeddingInputPerMillion: 2.16
+worker:
+  enabled: true
+  concurrency: 1
+  pollIntervalMs: 3000
+  heartbeatSeconds: 15
+  leaseTimeoutSeconds: 90
+  maxAttempts: 5
+media:
+  ffmpegPath: ffmpeg
+  ffprobePath: ffprobe
+  tempDirectory: ./runtime/temp
+upload:
+  maxImageSizeMB: 50
+  maxVideoSizeMB: 2048
+  maxDocumentSizeMB: 50
+  maxZipSizeMB: 4096

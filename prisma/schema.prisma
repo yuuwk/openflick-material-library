@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model LibraryDrama {
+  id          BigInt                   @id
+  name        String                   @db.VarChar(255)
+  remark      String?
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  permissions LibraryDramaPermission[]
+  materials   LibraryMaterial[]
+  entities    LibraryEntity[]
+  jobs        MaterialJob[]
+
+  @@map("library_drama")
+}
+
+model LibraryDramaPermission {
+  dramaId   BigInt       @map("drama_id")
+  userId    String       @map("user_id") @db.VarChar(64)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  drama     LibraryDrama @relation(fields: [dramaId], references: [id], onDelete: Cascade)
+
+  @@id([dramaId, userId])
+  @@index([userId])
+  @@map("library_drama_permission")
+}
+
+model LibraryMaterial {
+  id                 BigInt        @id
+  dramaId            BigInt        @map("drama_id")
+  uploadedBy         String        @map("uploaded_by")
+  clientId           String        @map("client_id")
+  name               String        @db.VarChar(255)
+  fileName           String        @map("file_name")
+  kind               String
+  referenceUse       Int?          @map("reference_use")
+  applicableEpisodes String?       @map("applicable_episodes")
+  status             Int           @default(0)
+  sha256             String?       @db.Char(64)
+  ossKey             String?       @unique @map("oss_key")
+  keyframes          Json          @default("[]")
+  summary            String?
+  expressiveMeaning  String?       @map("expressive_meaning")
+  tags               Json          @default("[]")
+  subjects           Json          @default("[]")
+  locations          Json          @default("[]")
+  qualityIssues      Json          @default("[]") @map("quality_issues")
+  usableRanges       Json          @default("[]") @map("usable_ranges")
+  technical          Json          @default("{}")
+  remark             String?
+  sourceType         String        @default("upload") @map("source_type")
+  sourceUrl          String?       @map("source_url")
+  sourcePageUrl      String?       @map("source_page_url")
+  searchKeyword      String?       @map("search_keyword")
+  processingStatus   String        @default("pending") @map("processing_status")
+  contentHash        String?       @map("content_hash") @db.Char(64)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  drama              LibraryDrama  @relation(fields: [dramaId], references: [id])
+  vector             VectorRecord?
+
+  @@unique([dramaId, sha256])
+  @@index([dramaId, status, kind, referenceUse])
+  @@map("library_material")
+}
+
+model VectorRecord {
+  materialId     BigInt                     @id @map("material_id")
+  material       LibraryMaterial            @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  vector         Unsupported("vector(768)")
+  embeddingModel String                     @map("embedding_model")
+  contentHash    String                     @map("content_hash") @db.Char(64)
+  updatedAt      DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("vector_record")
+}
+
+model LibraryEntity {
+  id                 BigInt       @id
+  dramaId            BigInt       @map("drama_id")
+  uploadedBy         String       @map("uploaded_by")
+  name               String       @db.VarChar(255)
+  type               String
+  kind               String
+  ossKey             String       @unique @map("oss_key")
+  fileName           String       @map("file_name")
+  technical          Json         @default("{}")
+  materialIds        String       @default("") @map("material_ids")
+  tags               Json         @default("[]")
+  applicableEpisodes String       @default("-1") @map("applicable_episodes")
+  status             Int          @default(0)
+  remark             String?
+  sourceType         String       @default("upload") @map("source_type")
+  sourceUrl          String?      @map("source_url")
+  sourcePageUrl      String?      @map("source_page_url")
+  searchKeyword      String?      @map("search_keyword")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  drama              LibraryDrama @relation(fields: [dramaId], references: [id])
+
+  @@index([dramaId, status, type])
+  @@map("library_entity")
+}
+
+// Only server-generated object keys survive the project deletion transaction, until OSS acknowledges removal.
+model DeletedProjectFile {
+  ossKey String @id @map("oss_key")
+  retryAt DateTime @default(now()) @map("retry_at") @db.Timestamptz(3)
+
+  @@index([retryAt])
+  @@map("deleted_project_file")
+}
+
+model MaterialJob {
+  id          BigInt            @id
+  dramaId     BigInt            @map("drama_id")
+  userId      String            @map("user_id")
+  clientId    String            @map("client_id")
+  type        String
+  title       String
+  queue       String
+  status      String            @default("queued")
+  context     Json
+  ossKey      String?           @map("oss_key")
+  materialId  BigInt?           @map("material_id")
+  workerId    String?           @map("worker_id")
+  heartbeatAt DateTime?         @map("heartbeat_at") @db.Timestamptz(3)
+  attempts    Int               @default(0)
+  error       String?
+  startedAt   DateTime?         @map("started_at") @db.Timestamptz(3)
+  finishedAt  DateTime?         @map("finished_at") @db.Timestamptz(3)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  drama       LibraryDrama      @relation(fields: [dramaId], references: [id])
+  items       MaterialJobItem[]
+
+  @@index([queue, status, createdAt])
+  @@index([dramaId, id])
+  @@map("material_job")
+}
+
+model MaterialJobItem {
+  id           BigInt      @id
+  jobId        BigInt      @map("job_id")
+  materialId   BigInt?     @map("material_id")
+  entityId     BigInt?     @map("entity_id")
+  originalPath String      @map("original_path")
+  stage        String      @default("technical")
+  status       String      @default("pending")
+  error        String?
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  job          MaterialJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, originalPath])
+  @@index([materialId])
+  @@map("material_job_item")
+}
+
+model MaterialModelCall {
+  id           BigInt   @id
+  operationKey String   @unique @map("operation_key")
+  userId       String   @map("user_id")
+  username     String?
+  clientId     String?  @map("client_id")
+  dramaId      BigInt?  @map("drama_id")
+  jobId        BigInt?  @map("job_id")
+  materialId   BigInt?  @map("material_id")
+  status       String   @default("running")
+  model        String
+  billingName  String   @map("billing_name")
+  result       Json?
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  costCNY      Decimal  @default(0) @map("cost_cny") @db.Decimal(18, 8)
+  error        String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([userId, id])
+  @@map("material_model_call")
+}
+
+model SearchHistory {
+  id        BigInt   @id
+  userId    String   @map("user_id")
+  kind      String
+  query     String
+  keyword   String
+  results   Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId, id])
+  @@map("search_history")
+}

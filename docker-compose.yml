@@ -1,0 +1,57 @@
+name: openflick-material
+x-material: &material
+  image: openflick-material-library:local
+  build: .
+  restart: unless-stopped
+  init: true
+  env_file: .env
+  volumes:
+    - ./configs:/srv/library/configs:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+  environment: &runtime
+    APP_PROFILE: prod
+    DATABASE_URL: ${DATABASE_URL:?Set the material Postgres connection string}
+  networks:
+    - default
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: material
+      POSTGRES_DB: openflick_material
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U material -d openflick_material"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  material-web:
+    <<: *material
+    environment:
+      <<: *runtime
+      SNOWFLAKE_WORKER_ID: ${WEB_NODE_ID:-1}
+    networks:
+      - default
+      - main-site
+
+  material-worker:
+    <<: *material
+    command: ["npm", "run", "worker"]
+    environment:
+      <<: *runtime
+      SNOWFLAKE_WORKER_ID: ${WORKER_NODE_ID:-2}
+    stop_grace_period: 90s
+
+volumes:
+  pgdata:
+networks:
+  main-site:
+    external: true
+    name: ${OPENFLICK_NETWORK:-openflick_default}

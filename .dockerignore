@@ -1,0 +1,10 @@
+.git
+node_modules
+.next
+.env*
+*.log
+runtime
+test-results
+playwright-report
+*.tsbuildinfo
+configs/*.local.yaml

@@ -1,0 +1,15 @@
+database:
+  database: openflick_material_test
+  poolSize: 5
+worker:
+  pollIntervalMs: 200
+  heartbeatSeconds: 1
+  leaseTimeoutSeconds: 5
+media:
+  tempDirectory: ./runtime/test-temp
+vision:
+  baseUrl: http://127.0.0.1:46688
+embedding:
+  baseUrl: http://127.0.0.1:46688
+tavily:
+  baseUrl: http://127.0.0.1:46688

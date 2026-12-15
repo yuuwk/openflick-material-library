@@ -1,0 +1,3 @@
+# 本地覆盖放在忽略提交的 application-dev.local.yaml
+database:
+  poolSize: 5
