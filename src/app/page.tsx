@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
+  BookOpen,
   ClipboardList,
   Folder,
   FolderOpen,
@@ -122,6 +123,18 @@ export default function Home() {
             </nav>
           )}
           <div className="row push account">
+            {access && (
+              <a
+                href="/material-library/docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="接口文档"
+                aria-label="接口文档"
+              >
+                <BookOpen size={17} />
+                <span>接口文档</span>
+              </a>
+            )}
             {access && (
               <button onClick={() => setDialog('usage')} title="我的用量">
                 <ChartNoAxesColumn size={17} />

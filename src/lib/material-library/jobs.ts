@@ -17,6 +17,17 @@ export const jobContext = z.object({
   keyword: z.string().optional(),
   results: resultSchema.array().optional(),
 })
+export const historyImport = z
+  .object({
+    historyId: idSchema.describe('本人搜索记录的 ID，使用十进制字符串'),
+    indexes: z
+      .array(z.number().int().min(0))
+      .min(1)
+      .max(100)
+      .describe('原始搜索结果的下标，从 0 开始，最多 100 项'),
+    input: importSchema.describe('所选结果共用的入库选项'),
+  })
+  .strict()
 export async function enqueue(request: Request, user: User, dramaId: bigint) {
   const clientId = bound(user)
   const id = nextId()
@@ -43,14 +54,7 @@ export async function enqueue(request: Request, user: User, dramaId: bigint) {
       return json({ jobId: id }, 202)
     })
   }
-  const { historyId, indexes, input } = z
-    .object({
-      historyId: idSchema,
-      indexes: z.array(z.number().int().min(0)).min(1).max(100),
-      input: importSchema,
-    })
-    .strict()
-    .parse(await body(request))
+  const { historyId, indexes, input } = historyImport.parse(await body(request))
   const history = record(
     await db.searchHistory.findFirst({ where: { id: BigInt(historyId), userId: user.userId } }),
   )
@@ -101,6 +105,15 @@ export async function schedule(
   })
   return id
 }
+export const jobStatus = z.enum([
+  'all',
+  'queued',
+  'running',
+  'completed',
+  'partialFailed',
+  'failed',
+  'cancelled',
+])
 export async function listJobs(request: Request, user: User, dramaId?: bigint) {
   const params = new URL(request.url).searchParams,
     { page, pageSize, skip } = pageParams(params)
@@ -110,9 +123,7 @@ export async function listJobs(request: Request, user: User, dramaId?: bigint) {
         where: { queue, dramaId, status: { in: ['running', 'queued'] } },
       }),
     })
-  const status = z
-    .enum(['queued', 'running', 'completed', 'partialFailed', 'failed', 'cancelled', 'all'])
-    .parse(params.get('status') || 'all')
+  const status = jobStatus.parse(params.get('status') || 'all')
   const where = { dramaId, queue, drama: allowed(user), ...(status !== 'all' ? { status } : {}) }
   const [items, total] = await db.$transaction([
     db.materialJob.findMany({

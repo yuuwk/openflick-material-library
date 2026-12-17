@@ -9,23 +9,23 @@ import { publicUrl } from './material-library/download'
 import { idSchema, pageParams } from './material-library/contracts'
 
 export const resultSchema = z.object({
-  title: z.string().max(255),
-  description: z.string().max(3000),
-  url: z.string().url(),
-  kind: z.enum(['image', 'video', 'link']),
-  sourcePageUrl: z.string().url().optional(),
+  title: z.string().max(255).describe('搜索候选标题'),
+  description: z.string().max(3000).describe('搜索结果摘要'),
+  url: z.string().url().describe('候选的媒体或网页地址'),
+  kind: z.enum(['image', 'video', 'link']).describe('候选类型，image 图片、video 视频、link 网页链接'),
+  sourcePageUrl: z.string().url().optional().describe('媒体所在的网页地址'),
 })
 export type SearchResult = z.infer<typeof resultSchema>
-const optimizationInput = z
+export const optimizationInput = z
   .object({
-    kind: z.enum(['image', 'video', 'web']),
-    query: z.string().trim().min(1).max(300),
+    kind: z.enum(['image', 'video', 'web']).describe('搜索范围，image 图片、video 视频、web 网页'),
+    query: z.string().trim().min(1).max(300).describe('检索需求或搜索原词'),
   })
   .strict()
-const searchInput = optimizationInput
+export const searchInput = optimizationInput
   .extend({
-    keyword: z.string().trim().min(1).max(300).optional(),
-    optimize: z.boolean().optional(),
+    keyword: z.string().trim().min(1).max(300).optional().describe('实际提交的搜索词，省略时使用 query 原词'),
+    optimize: z.boolean().optional().describe('旧参数，请省略。传 true 返回 409，请先调用优化接口'),
   })
   .strict()
 const responseSchema = z.object({

@@ -69,8 +69,18 @@ npm run test:browser
 
 独立服务不迁移旧站数据。桌面端通过 `openflick_material_request` 访问同一组 `/material-library/api/*` 接口，使用当前登录的 Bearer 凭证。主站校验会话和绑定，物料服务按网页端规则检查项目权限。工作区与线上项目没有自动绑定。
 
+## Swagger UI 与 OpenAPI 3.1
+
+登录主站后从物料库顶部打开「接口文档」，或访问 `/material-library/docs`。未登录时主站会在登录后返回物料库。Swagger UI 从本服务加载资源，直接使用浏览器登录状态。在线调试会请求当前环境的实际业务接口，写入、删除和计费操作前请核对项目。文档使用与业务接口相同的登录校验，查看接口定义不会获得项目权限。
+
+| 路径 | 用途 |
+| --- | --- |
+| `GET /material-library/api/openapi` | 读取完整契约 |
+| `GET /material-library/api/openapi?view=index` | 查询接口名称、方法、相对路径、分组和 operationId |
+| `GET /material-library/api/openapi?operationId=importFile` | 查询一个接口的参数、调用示例、响应和所需的 Schema |
+
+开发时在 [routes.ts](src/lib/api/routes.ts) 注册请求方法、路径、处理函数、业务说明和示例，使用实际校验输入的 Zod Schema，并在 [responses.ts](src/lib/api/responses.ts) 定义响应结构。字段用 `.describe()` 注明含义、单位或枚举。服务按注册表生成文档，完整文档在进程内缓存。运行 `npm test` 检查字段说明、调用示例、身份校验和组件引用。不要把凭据、签名链接或真实用户数据放入示例。
+
 ## Codex 与客户端共用的 Skill
 
-[物料库 Skill](skills/openflick-material-library/SKILL.md) 包含接口文档与请求示例。请保留整个目录及其 `references`，同步到视频客户端仓库的 `agents/material/skills/openflick-material-library`。
-
-登录 OpenFlick 视频客户端并打开目标工作区后，Codex 复用该项目的画布 MCP 连接调用 `openflick_material_request`。先传入 `{"method":"GET","path":"/access"}` 检查权限，再查询 `/dramas`。登录凭证由客户端自动附加。首次配置见 Skill。
+登录 OpenFlick 视频客户端并打开目标工作区后，Codex 复用该项目的 MCP 连接调用 `openflick_material_request`。搜索、一致性和镜头 Agent 与外部 Codex 按[入口 Skill](skills/openflick-material-library/SKILL.md) 中的步骤查询在线文档。普通接口参数变更只需更新服务。若更改工具协议或文档入口，需同步更新客户端。首次切换应先发布服务，再启用新版 Skill。

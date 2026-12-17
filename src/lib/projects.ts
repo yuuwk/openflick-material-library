@@ -6,8 +6,11 @@ import { lockProject } from './material-library/relations'
 import { config } from './config'
 import { nameSchema, pageParams } from './material-library/contracts'
 import { nextId } from './snowflake'
-const project = z
-  .object({ name: nameSchema, remark: z.string().trim().max(10000).nullable().optional() })
+export const project = z
+  .object({
+    name: nameSchema,
+    remark: z.string().trim().max(10000).nullable().optional().describe('项目备注，传 null 清空'),
+  })
   .strict()
 
 // Historical duplicates may keep their name. Serialize new claims on the same
@@ -50,6 +53,11 @@ export async function projects(request: Request, user: User) {
   ])
   return json({ items, page, total, totalPages: Math.ceil(total / pageSize) })
 }
+export const projectMembers = z
+  .object({
+    userIds: z.array(z.string().min(1).max(64)).max(10000).describe('完整授权名单，空数组清空全部授权'),
+  })
+  .strict()
 export async function projectSettings(request: Request, user: User, id: bigint, action?: string) {
   if (!action && request.method === 'GET')
     return json(await db.libraryDrama.findUniqueOrThrow({ where: { id } }))
@@ -62,10 +70,7 @@ export async function projectSettings(request: Request, user: User, id: bigint, 
   if (action === 'users') {
     const users = await directory(request, user)
     if (request.method === 'PUT') {
-      const input = z
-        .object({ userIds: z.array(z.string().min(1).max(64)).max(10000) })
-        .strict()
-        .parse(await body(request))
+      const input = projectMembers.parse(await body(request))
       const ids = [...new Set(input.userIds)]
       const valid = new Set(users.map((u) => u.id))
       if (ids.some((v) => !valid.has(v))) return json({ error: '选中的用户已不存在，请刷新名单' }, 400)
@@ -84,11 +89,11 @@ export async function projectSettings(request: Request, user: User, id: bigint, 
   return missing()
 }
 
-const deleteConfirmation = z
+export const deleteConfirmation = z
   .object({
-    confirmName: z.string().min(1).max(255),
-    materials: z.number().int().nonnegative(),
-    entities: z.number().int().nonnegative(),
+    confirmName: z.string().min(1).max(255).describe('二次确认时填写的项目完整名称'),
+    materials: z.number().int().nonnegative().describe('项目内的物料数量'),
+    entities: z.number().int().nonnegative().describe('项目内的资产数量'),
   })
   .strict()
 

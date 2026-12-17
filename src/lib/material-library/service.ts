@@ -16,10 +16,15 @@ import { schedule } from './jobs'
 import { lockProject, validateReferences, detachReferences, splitIds } from './relations'
 import { presentFile, removeFiles, signed } from './files'
 
+export const removeInput = idsSchema.extend({
+  confirmDetach: z.boolean().default(false).describe('已确认解除关联后才可传 true'),
+})
+export const entityPatch = entitySchema.partial()
+export const processInput = z.object({
+  operation: z.enum(['retry', 'rebuildVector']).describe('retry 重试处理，rebuildVector 仅重建向量'),
+})
 async function remove(request: Request, dramaId: bigint, entity: boolean) {
-  const { ids, confirmDetach } = idsSchema
-    .extend({ confirmDetach: z.boolean().default(false) })
-    .parse(await body(request))
+  const { ids, confirmDetach } = removeInput.parse(await body(request))
   const where = { dramaId, id: { in: ids } }
   // 先预检整批并冻结关联。清理失败的行保留文件 Key，允许重试。
   const targets = await db.$transaction(async (tx) => {
@@ -82,7 +87,7 @@ async function edit(request: Request, dramaId: bigint, entity: boolean, id: bigi
   const where = { id, dramaId }
   const input = await body(request)
   if (entity) {
-    const changes = entitySchema.partial().parse(input)
+    const changes = entityPatch.parse(input)
     await db.$transaction(async (tx) => {
       await lockProject(tx, dramaId)
       await validateReferences(tx, dramaId, changes.materialIds ?? '')
@@ -114,7 +119,7 @@ async function edit(request: Request, dramaId: bigint, entity: boolean, id: bigi
   return json({ updated: true })
 }
 async function processMaterial(request: Request, dramaId: bigint, id: bigint) {
-  const { operation } = z.object({ operation: z.enum(['retry', 'rebuildVector']) }).parse(await body(request))
+  const { operation } = processInput.parse(await body(request))
   const jobId = await db.$transaction(async (tx) => {
     await lockProject(tx, dramaId)
     const row = record(await tx.libraryMaterial.findFirst({ where: { dramaId, id } }))

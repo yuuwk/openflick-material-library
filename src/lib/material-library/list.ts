@@ -3,15 +3,38 @@ import type { LibraryMaterial, Prisma } from '@/generated/prisma/client'
 import { db } from '../db'
 import { body, json } from '../http'
 import { bound, checkProject, type User } from '../auth'
-import { searchSchema, pageParams, positiveId } from './contracts'
+import { searchSchema, pageParams, positiveId, entitySchema } from './contracts'
 import { presentFile } from './files'
 import { embedText } from './models'
 import { searchVectors } from './vectors'
 import { nextId } from '../snowflake'
-function statusWhere(params: URLSearchParams) {
-  const value = params.get('status') ?? '0'
-  return value === 'all' ? {} : { status: z.coerce.number().int().min(0).max(1).parse(value) }
-}
+export const resourceFilters = z.object({
+  keyword: z.string().trim().optional().describe('关键词，匹配名称、文件名、标签、备注等内容'),
+  tag: z.string().trim().optional().describe('按单个完整标签筛选'),
+  remark: z.string().trim().optional().describe('按备注中包含的文字筛选'),
+  status: z
+    .union([z.literal('all'), z.coerce.number().int().min(0).max(1)])
+    .default(0)
+    .describe('0 启用，1 停用，all 全部'),
+  kind: searchSchema.shape.kind.describe('媒体类型，image 图片、video 视频、document 文档、link 链接'),
+  episode: positiveId.optional().describe('筛选适用于该集或全集的记录，传正整数'),
+})
+export const entityFilters = resourceFilters.extend({
+  type: entitySchema.shape.type.optional().describe('资产类别，character 角色、scene 场景、prop 道具'),
+})
+export const materialFilters = resourceFilters.extend({
+  processingStatus: z
+    .enum(['pending', 'vector', 'completed', 'failed', 'deleting'])
+    .optional()
+    .describe('处理进度，pending 待处理、vector 向量化、completed 已完成、failed 失败、deleting 删除中'),
+  referenceUse: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(4)
+    .optional()
+    .describe('参考用途，1 角色、2 场景、3 道具、4 生成视频参考'),
+})
 function lexical(row: LibraryMaterial, query: string) {
   const q = query.toLowerCase(),
     name = row.name.toLowerCase()
@@ -51,27 +74,32 @@ function episodeWhere(episode?: number) {
 }
 export async function list(dramaId: bigint, entities: boolean, params: URLSearchParams) {
   const { page, pageSize, skip } = pageParams(params)
-  const keyword = params.get('keyword')?.trim() ?? ''
-  const tag = params.get('tag')?.trim()
-  const kind = z
-    .enum(['image', 'video', 'document', 'link'])
-    .optional()
-    .parse(params.get('kind') || undefined)
-  const remark = params.get('remark')?.trim()
+  const {
+    keyword = '',
+    tag,
+    kind,
+    remark,
+    status,
+    episode,
+  } = resourceFilters.parse({
+    keyword: params.get('keyword') ?? undefined,
+    tag: params.get('tag') ?? undefined,
+    kind: params.get('kind') || undefined,
+    remark: params.get('remark') ?? undefined,
+    status: params.get('status') ?? undefined,
+    episode: params.get('episode') ?? undefined,
+  })
   const common = {
     dramaId,
-    ...statusWhere(params),
+    ...(status === 'all' ? {} : { status }),
     kind,
-    ...episodeWhere(params.has('episode') ? positiveId.parse(params.get('episode')) : undefined),
+    ...episodeWhere(episode),
     ...(tag ? { tags: { array_contains: [tag] } } : {}),
     ...(remark ? { remark: { contains: remark } } : {}),
   }
   const take = pageSize
   if (entities) {
-    const type = z
-      .enum(['character', 'scene', 'prop'])
-      .optional()
-      .parse(params.get('type') || undefined)
+    const type = entityFilters.shape.type.parse(params.get('type') || undefined)
     const where = { ...common, type }
     const rows = await db.libraryEntity.findMany({
       where,
@@ -94,17 +122,10 @@ export async function list(dramaId: bigint, entities: boolean, params: URLSearch
       totalPages: Math.ceil(total / pageSize),
     })
   }
-  const processingStatus = z
-    .enum(['pending', 'vector', 'completed', 'failed', 'deleting'])
-    .optional()
-    .parse(params.get('processingStatus') || undefined)
-  const referenceUse = z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(4)
-    .optional()
-    .parse(params.get('referenceUse') || undefined)
+  const processingStatus = materialFilters.shape.processingStatus.parse(
+    params.get('processingStatus') || undefined,
+  )
+  const referenceUse = materialFilters.shape.referenceUse.parse(params.get('referenceUse') || undefined)
   const where: Prisma.LibraryMaterialWhereInput = { ...common, processingStatus, referenceUse }
   const rows = await db.libraryMaterial.findMany({
     where,

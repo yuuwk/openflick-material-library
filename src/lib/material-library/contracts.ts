@@ -8,18 +8,21 @@ export const positiveId = z.preprocess(
 export const idSchema = z
   .string()
   .refine((v) => /^[1-9]\d{0,18}$/.test(v) && BigInt(v) <= 9223372036854775807n, 'ID 格式错误')
+  .describe('雪花 ID，使用十进制字符串，最大 9223372036854775807')
 export const idsSchema = z
   .object({
     ids: z
       .array(idSchema)
       .min(1)
       .max(100)
-      .transform((v) => [...new Set(v)].map(BigInt)),
+      .transform((v) => [...new Set(v)].map(BigInt))
+      .describe('同一项目中需要批量操作的 ID，最多 100 个'),
   })
   .strict()
 export const materialIdsSchema = z
   .string()
   .max(20000)
+  .describe('同项目物料 ID 用英文逗号分隔，空字符串解除关联')
   .transform((value, ctx) => {
     if (!value.trim()) return ''
     const parts = value.split(',').map((v) => v.trim())
@@ -29,10 +32,11 @@ export const materialIdsSchema = z
     }
     return [...new Set(parts)].join(',')
   })
-export const nameSchema = z.string().trim().min(1).max(255)
+export const nameSchema = z.string().trim().min(1).max(255).describe('去除首尾空白后的显示名称')
 export const episodesSchema = z
   .string()
   .max(2000)
+  .describe('正整数集数用英文逗号分隔，-1 表示全集')
   .transform((value, ctx) => {
     const parts = value.split(',').map((v) => v.trim())
     if (parts.length === 1 && parts[0] === '-1') return '-1'
@@ -50,10 +54,13 @@ export const rangesSchema = z
   .array(
     z
       .object({
-        startSec: z.number().min(0),
-        endSec: z.number().positive(),
-        description: z.string().trim().min(1).max(1000),
-        quality: z.enum(['good', 'usable', 'poor']).optional(),
+        startSec: z.number().min(0).describe('片段起点，单位秒'),
+        endSec: z.number().positive().describe('片段终点，单位秒，必须晚于起点且不超过视频时长'),
+        description: z.string().trim().min(1).max(1000).describe('此片段的内容或适合使用的镜头'),
+        quality: z
+          .enum(['good', 'usable', 'poor'])
+          .optional()
+          .describe('片段质量，good 良好、usable 可用、poor 较差'),
       })
       .strict()
       .refine((v) => v.endSec > v.startSec, '结束时间须晚于开始时间'),
@@ -62,22 +69,28 @@ export const rangesSchema = z
 export const semanticSchema = z
   .object({
     name: nameSchema,
-    referenceUse: z.number().int().min(1).max(4).nullable(),
+    referenceUse: z
+      .number()
+      .int()
+      .min(1)
+      .max(4)
+      .describe('1 角色，2 场景，3 道具，4 生成视频参考')
+      .nullable(),
     applicableEpisodes: episodesSchema.nullable(),
-    summary: z.string().trim().min(1).max(6000),
-    expressiveMeaning: z.string().trim().max(3000),
-    tags: strings,
-    subjects: strings,
-    locations: strings,
-    qualityIssues: strings,
-    usableRanges: rangesSchema,
+    summary: z.string().trim().min(1).max(6000).describe('物料内容摘要，供检索和选材使用'),
+    expressiveMeaning: z.string().trim().max(3000).describe('画面传达的含义、情绪或叙事作用'),
+    tags: strings.describe('用于筛选和检索的标签列表'),
+    subjects: strings.describe('画面中的人物、物体等主体名称'),
+    locations: strings.describe('涉及的地点或场景'),
+    qualityIssues: strings.describe('模糊、水印等影响使用的问题'),
+    usableRanges: rangesSchema.describe('视频可用片段，非视频须为空数组'),
   })
   .strict()
 export const materialPatchSchema = semanticSchema
   .partial()
   .extend({
-    status: z.number().int().min(0).max(1).optional(),
-    remark: z.string().max(10000).nullable().optional(),
+    status: z.number().int().min(0).max(1).optional().describe('启用状态，0 启用、1 停用'),
+    remark: z.string().max(10000).nullable().optional().describe('备注信息'),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, '修改字段不能为空')
@@ -86,37 +99,57 @@ export const bulkPatchSchema = z
     ids: idsSchema.shape.ids,
     changes: z
       .object({
-        referenceUse: z.number().int().min(1).max(4).nullable().optional(),
+        referenceUse: z
+          .number()
+          .int()
+          .min(1)
+          .max(4)
+          .nullable()
+          .optional()
+          .describe('参考用途，1 角色、2 场景、3 道具、4 生成视频参考'),
         applicableEpisodes: episodesSchema.nullable().optional(),
-        status: z.number().int().min(0).max(1).optional(),
-        remark: z.string().max(10000).nullable().optional(),
+        status: z.number().int().min(0).max(1).optional().describe('启用状态，0 启用、1 停用'),
+        remark: z.string().max(10000).nullable().optional().describe('备注信息'),
       })
       .strict()
-      .refine((v) => Object.keys(v).length > 0, '修改字段不能为空'),
+      .refine((v) => Object.keys(v).length > 0, '修改字段不能为空')
+      .describe('所有选中物料共用的修改内容，至少提供一项'),
   })
   .strict()
 export const entitySchema = z
   .object({
     name: nameSchema,
-    type: z.enum(['character', 'scene', 'prop']),
+    type: z.enum(['character', 'scene', 'prop']).describe('资产类型，character 角色、scene 场景、prop 道具'),
     materialIds: materialIdsSchema.default(''),
-    tags: strings.default([]),
+    tags: strings.default([]).describe('用于筛选和检索的标签列表'),
     applicableEpisodes: episodesSchema.default('-1'),
-    status: z.number().int().min(0).max(1).default(0),
-    remark: z.string().max(10000).nullable().optional(),
+    status: z.number().int().min(0).max(1).default(0).describe('启用状态，0 启用、1 停用'),
+    remark: z.string().max(10000).nullable().optional().describe('备注信息'),
   })
   .strict()
 export const searchSchema = z
   .object({
-    dramaId: idSchema.transform(BigInt),
-    query: z.string().trim().min(1).max(2000),
-    tag: z.string().max(255).optional(),
-    mode: z.enum(['keyword', 'vector', 'hybrid']).default('hybrid'),
-    episode: positiveId.optional(),
-    referenceUse: z.number().int().min(1).max(4).optional(),
-    kind: z.enum(['image', 'video', 'link', 'document']).optional(),
-    topK: z.number().int().min(1).max(50).default(5),
-    remark: z.string().trim().max(10000).optional(),
+    dramaId: idSchema.transform(BigInt).describe('要检索的项目 ID，使用十进制字符串'),
+    query: z.string().trim().min(1).max(2000).describe('检索需求或搜索原词'),
+    tag: z.string().max(255).optional().describe('按单个完整标签筛选'),
+    mode: z
+      .enum(['keyword', 'vector', 'hybrid'])
+      .default('hybrid')
+      .describe('检索方式，keyword 文字、vector 向量、hybrid 混合'),
+    episode: positiveId.optional().describe('筛选适用于该集或全集的记录，传正整数'),
+    referenceUse: z
+      .number()
+      .int()
+      .min(1)
+      .max(4)
+      .optional()
+      .describe('参考用途，1 角色、2 场景、3 道具、4 生成视频参考'),
+    kind: z
+      .enum(['image', 'video', 'link', 'document'])
+      .optional()
+      .describe('媒体类型，image 图片、video 视频、document 文档、link 链接'),
+    topK: z.number().int().min(1).max(50).default(5).describe('按得分返回的最大条数'),
+    remark: z.string().trim().max(10000).optional().describe('备注信息'),
   })
   .strict()
 export function hasEpisode(value: string | null, episode?: number): boolean {
@@ -146,14 +179,15 @@ export function checkRanges(kind: string, durationSec: number, ranges: z.infer<t
   if (kind !== 'video' && ranges.length) throw new Error('只有视频能填写可用时间段')
   if (ranges.some((r) => r.endSec > durationSec + 0.05)) throw new Error('可用时间段超出视频时长')
 }
+export const pageQuery = z.object({
+  page: positiveId.default(1).describe('页码，从 1 开始'),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20).describe('每页返回的条数，最多 100 条'),
+})
 export function pageParams(params: URLSearchParams) {
-  const page = positiveId.parse(params.get('page') ?? 1)
-  const pageSize = z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .parse(params.get('pageSize') ?? 20)
+  const { page, pageSize } = pageQuery.parse({
+    page: params.get('page') ?? undefined,
+    pageSize: params.get('pageSize') ?? undefined,
+  })
   return { page, pageSize, skip: (page - 1) * pageSize }
 }
 
@@ -162,14 +196,17 @@ export const VIDEO_EXTENSIONS = new Set(['.avi', '.m4v', '.mkv', '.mov', '.mp4',
 export const DOCUMENT_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.docx'])
 export const importSchema = z
   .object({
-    target: z.enum(['materials', 'entities']),
+    target: z.enum(['materials', 'entities']).describe('入库位置，materials 物料库、entities 资产库'),
     name: nameSchema.optional(),
-    type: z.enum(['character', 'scene', 'prop']).optional(),
+    type: z
+      .enum(['character', 'scene', 'prop'])
+      .describe('资产类型，character 角色、scene 场景、prop 道具')
+      .optional(),
     referenceUse: semanticSchema.shape.referenceUse.optional(),
     applicableEpisodes: episodesSchema.nullable().optional(),
-    tags: strings.default([]),
+    tags: strings.default([]).describe('用于筛选和检索的标签列表'),
     materialIds: materialIdsSchema.default(''),
-    remark: z.string().trim().max(10000).optional(),
+    remark: z.string().trim().max(10000).optional().describe('备注信息'),
   })
   .strict()
   .refine(
