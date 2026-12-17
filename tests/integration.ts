@@ -106,6 +106,8 @@ fixture(async (db, startWorker) => {
   const material = list.items[0]
   assert.equal(material.name, '南京路')
   assert.equal(material.fileName, '恢复.png')
+  assert.equal(material.createdBy, '小林')
+  assert.equal(material.uploadedBy, 'u1')
   assert.ok(Math.abs(Date.now() - Date.parse(material.createdAt)) < 120000)
   assert.equal(material.applicableEpisodes, '1,3')
   assert.deepEqual(material.tags, ['人工', '上海', '建筑'])
@@ -180,6 +182,7 @@ fixture(async (db, startWorker) => {
   const assetId = created[0].entity_id
   assert.equal(calls.inventory, count)
   const detail = await user(root + '/entities/' + assetId)
+  assert.equal(detail.createdBy, '小林')
   assert.equal(detail.technical.width, 320)
   assert.equal(detail.technical.height, 200)
   assert.equal(detail.materialIds, ids.join(','))
@@ -218,7 +221,7 @@ fixture(async (db, startWorker) => {
   assert.equal(history.keyword, edited)
   assert.equal(calls.lastQuery, edited)
   console.log('通过：优化不搜索、不写搜索历史，确认时使用编辑后的搜索词')
-  assert.equal(history.results.length, 3)
+  assert.equal(history.results.length, 4)
   await api('/search/' + history.id, 'GET', undefined, 404)
   assert.deepEqual((await user('/search/' + history.id)).results, history.results)
   assert.equal(calls.search, 1)
@@ -237,9 +240,71 @@ fixture(async (db, startWorker) => {
     ),
   )
   const remoteImage = (await user(root + '/materials?kind=image')).items[0]
+  assert.equal(remoteImage.createdBy, '小林')
   assert.equal(remoteImage.sourceUrl, 'https://example.org/scene.jpg')
   assert.equal(remoteImage.searchKeyword, '制服')
   const videos = await user('/search', 'POST', { query: '老上海', kind: 'video' })
+  assert.equal(videos.results.length, 10)
+  assert.equal(calls.search, 4, '国外不足后自动进行一轮国内检索')
+  assert.match(calls.lastQuery, /视频 OR 素材/)
+  assert.equal(
+    videos.results.filter((v: { verification?: string }) => v.verification === 'verified').length,
+    10,
+  )
+  assert.equal(
+    videos.results.some((v: { url: string }) => v.url.includes('Missing')),
+    false,
+  )
+  assert.equal(
+    videos.results.some((v: { url: string }) => v.url.includes('/library')),
+    false,
+  )
+  const extracted = videos.results.find(
+    (v: { sourcePageUrl?: string }) => v.sourcePageUrl === 'https://example.org/history',
+  )
+  assert.equal(extracted.url, 'https://example.org/embedded.mp4')
+  assert.equal(extracted.verification, 'verified')
+  const platformIndex = videos.results.findIndex(
+    (v: { acquisition?: string }) => v.acquisition === 'platform',
+  )
+  assert.ok(platformIndex >= 0)
+  const beforePlatformInventory = calls.inventory
+  const platformJob = await user(
+    root + '/import',
+    'POST',
+    {
+      historyId: videos.id,
+      indexes: [platformIndex],
+      input: { target: 'materials', name: 'B站街道', tags: ['平台视频'] },
+    },
+    202,
+  )
+  const platformItems = await wait(platformJob)
+  assert.equal(platformItems[0].status, 'created')
+  const platformMaterial = (await user(root + '/materials?keyword=' + encodeURIComponent('B站街道'))).items[0]
+  assert.equal(platformMaterial.kind, 'video')
+  assert.equal(platformMaterial.fileName, 'source.mp4')
+  assert.equal(platformMaterial.sourcePageUrl, 'https://www.bilibili.com/video/BV1ab411c7XY/')
+  assert.equal(platformMaterial.sourceType, 'tavily')
+  assert.equal(platformMaterial.technical.width, 320)
+  assert.equal(calls.inventory, beforePlatformInventory + 1)
+  const materialsBeforeDirectDownload = (await user(root + '/materials')).total
+  const directDownload = await user(
+    '/search/download',
+    'POST',
+    { dramaId: first.id, historyId: videos.id, index: platformIndex },
+    202,
+  )
+  const directStatus = await waitFor(async () => {
+    const status = await user('/search/download-status?jobId=' + directDownload.jobId)
+    return status.ready ? status : false
+  }, '免入库平台下载')
+  assert.equal(directStatus.status, 'completed')
+  await user('/search/download?jobId=' + directDownload.jobId, 'GET', undefined, 302)
+  await api('/search/download-status?jobId=' + directDownload.jobId, 'GET', undefined, 404)
+  assert.ok(objects.has('/material-center/downloads/' + directDownload.jobId + '.mp4'))
+  assert.equal((await user(root + '/materials')).total, materialsBeforeDirectDownload)
+  assert.equal(calls.inventory, beforePlatformInventory + 1)
   const index = videos.results.findIndex((v: { kind: string }) => v.kind === 'video')
   await wait(
     await user(
@@ -257,6 +322,37 @@ fixture(async (db, startWorker) => {
   assert.equal(remoteAsset.sourceType, 'tavily')
   assert.equal(remoteAsset.technical.width, 320)
   assert.equal(remoteAsset.technical.height, 200)
+  assert.equal(
+    videos.results.some((v: { url: string; sourcePageUrl?: string }) =>
+      [v.url, v.sourcePageUrl].some((url) => url?.includes('wikimedia.org')),
+    ),
+    false,
+    'Commons 页面和直链都应在候选阶段被过滤',
+  )
+  const openIndex = videos.results.findIndex((v: { title: string }) => v.title === '开放街景影像')
+  assert.ok(openIndex > 0)
+  const beforeOpenInventory = calls.inventory
+  const openJob = await user(
+    root + '/import',
+    'POST',
+    {
+      historyId: videos.id,
+      indexes: [openIndex],
+      input: { target: 'materials', name: '开放街景', tags: ['公开素材'] },
+    },
+    202,
+  )
+  const openItems = await wait(openJob)
+  assert.equal(openItems[0].status, 'created')
+  const openMaterial = (await user(root + '/materials?keyword=' + encodeURIComponent('开放街景'))).items[0]
+  assert.equal(openMaterial.kind, 'video')
+  assert.equal(openMaterial.fileName, 'resource.mp4')
+  assert.equal(openMaterial.sourceUrl, 'https://example.org/open-video.mp4')
+  assert.equal(openMaterial.sourceType, 'tavily')
+  assert.equal(openMaterial.technical.rights, undefined)
+  await user(root + '/materials/' + openMaterial.id + '/download', 'GET', undefined, 302)
+  assert.equal(calls.inventory, beforeOpenInventory + 1)
+  console.log('通过：Commons 候选过滤、普通直链入库及 OSS 下载')
   console.log('通过：搜索图片进入物料库、视频直链进入资产库、OSS 失败后原关联可恢复')
   const usage = await user('/usage')
   assert.ok(Number(usage.summary.costCNY) > 0)
@@ -328,8 +424,11 @@ fixture(async (db, startWorker) => {
     '失败清理延后重试',
   )
   calls.rejectCleanup = false
-  await db.query('UPDATE deleted_project_file SET retry_at=now()')
-  await waitFor(async () => !(await db.query('SELECT 1 FROM deleted_project_file')).rowCount, '重试文件清理')
+  await waitFor(async () => {
+    // 失败请求可能与本断言并发，再次延后 retry_at；等待期间持续放行到期清理。
+    await db.query('UPDATE deleted_project_file SET retry_at=now()')
+    return !(await db.query('SELECT 1 FROM deleted_project_file')).rowCount
+  }, '重试文件清理')
   assert.equal([...objects.keys()].some(own), false)
   assert.ok(objects.has(foreignKey))
   console.log('通过：分辨率、管理员删除及确认、任务保护、项目隔离、文件清理重试')

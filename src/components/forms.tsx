@@ -19,6 +19,10 @@ import {
   type Tab,
   type Page,
 } from './library'
+import { EpisodeInput } from './episode-input'
+import { ArchiveEntries, type ArchiveEntriesHandle } from './archive-entries'
+import { readZipDirectory, type ZipDirectoryEntry } from '@/lib/material-library/zip-directory'
+import { isMediaFile } from '@/lib/material-library/upload-rules'
 
 export function Tags({ dramaId, initial = [] }: { dramaId: string; initial?: string[] }) {
   const { data } = useData<string[]>(route(dramaId) + '/tags')
@@ -195,16 +199,24 @@ export function Associations({ dramaId, initial = [] }: { dramaId: string; initi
     </div>
   )
 }
+export type FieldValues = Partial<
+  Pick<
+    Item,
+    'name' | 'type' | 'referenceUse' | 'applicableEpisodes' | 'tags' | 'remark' | 'materials' | 'status'
+  >
+>
 export function Fields({
   target,
   dramaId,
   row,
   multiple = false,
+  archiveEntry = false,
 }: {
   target: Tab
   dramaId: string
-  row?: Item
+  row?: FieldValues
   multiple?: boolean
+  archiveEntry?: boolean
 }) {
   const entity = target === 'entities'
   return (
@@ -215,7 +227,7 @@ export function Fields({
           <input
             name="name"
             defaultValue={row?.name}
-            required={!!row}
+            required={!!row && !archiveEntry}
             maxLength={255}
             placeholder={entity ? '默认使用文件名或搜索结果标题' : '留空由 AI 根据内容命名'}
           />
@@ -248,7 +260,7 @@ export function Fields({
         )}
         <label>
           适用集数
-          <input
+          <EpisodeInput
             name="applicableEpisodes"
             defaultValue={row ? (row.applicableEpisodes ?? '') : entity ? '-1' : ''}
             placeholder="1,2,3 或 -1 表示全集"
@@ -257,7 +269,7 @@ export function Fields({
         </label>
       </div>
       <Tags dramaId={dramaId} initial={row?.tags} />
-      {entity && <Associations dramaId={dramaId} initial={row?.materials} />}
+      {entity && !archiveEntry && <Associations dramaId={dramaId} initial={row?.materials} />}
       <label>
         备注
         <textarea
@@ -267,7 +279,7 @@ export function Fields({
           defaultValue={row?.remark ?? ''}
         />
       </label>
-      {row && (
+      {row && !archiveEntry && (
         <label>
           使用状态
           <select name="status" defaultValue={row.status}>
@@ -313,11 +325,44 @@ export function ImportDialog({
   const [files, setFiles] = useState<File[]>([]),
     picker = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState('')
-  const { run, error, busy } = useTask()
+  const [archive, setArchive] = useState<{ file: File; entries: ZipDirectoryEntry[] }>()
+  const [fileError, setFileError] = useState(''),
+    [reading, setReading] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null),
+    archiveRef = useRef<ArchiveEntriesHandle>(null),
+    selectionVersion = useRef(0)
+  const { run, error, busy, clear } = useTask()
   const { notice, watch } = useLibrary()
+  const hasZip = files.some((file) => file.name.toLowerCase().endsWith('.zip'))
   const multiple = selection
     ? selection.indexes.length > 1
     : files.length > 1 || files[0]?.name.toLowerCase().endsWith('.zip')
+  async function chooseFiles(selected: File[]) {
+    const version = ++selectionVersion.current
+    setFiles(selected)
+    setArchive(undefined)
+    setFileError('')
+    setReading(false)
+    clear()
+    if (!selected.some((file) => file.name.toLowerCase().endsWith('.zip'))) return
+    if (selected.length !== 1) {
+      setFileError('ZIP 逐项配置时请只选择一个 ZIP，其他文件可另行上传')
+      return
+    }
+    setReading(true)
+    try {
+      const entries = (await readZipDirectory(selected[0])).filter(
+        (entry) => !entity || isMediaFile(entry.path),
+      )
+      if (!entries.length) throw new Error(entity ? 'ZIP 中没有可上传的图片或视频' : 'ZIP 中没有可上传的文件')
+      if (version === selectionVersion.current) setArchive({ file: selected[0], entries })
+    } catch (cause) {
+      if (version === selectionVersion.current)
+        setFileError(cause instanceof Error ? cause.message : 'ZIP 目录读取失败，请重新选择文件')
+    } finally {
+      if (version === selectionVersion.current) setReading(false)
+    }
+  }
   return (
     <Modal
       title={selection ? '加入' + label + '库' : '上传' + label}
@@ -326,11 +371,21 @@ export function ImportDialog({
       }}
     >
       <form
+        ref={formRef}
         onSubmit={(event) => {
           event.preventDefault()
-          const input = { target, ...fields(event.currentTarget, target) }
           const path = route(dramaId) + '/import'
           void run(async () => {
+            const archiveEntries = hasZip ? archiveRef.current?.values() : undefined
+            if (hasZip && (!archive || !archiveEntries?.length))
+              throw new Error(fileError || 'ZIP 目录尚未读取完成，请稍后重试')
+            const input = hasZip
+              ? {
+                  target,
+                  materialIds: String(new FormData(event.currentTarget).get('materialIds') ?? ''),
+                  archiveEntries,
+                }
+              : { target, ...fields(event.currentTarget, target) }
             if (selection) {
               await api(path, 'POST', { ...selection, input })
               watch(dramaId)
@@ -363,8 +418,12 @@ export function ImportDialog({
               multiple
               hidden
               ref={picker}
-              accept={entity ? 'image/*,video/*' : 'image/*,video/*,.zip,.pdf,.docx,.txt,.md'}
-              onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+              accept={entity ? 'image/*,video/*,.zip' : 'image/*,video/*,.zip,.pdf,.docx,.txt,.md'}
+              onChange={(e) => {
+                const selected = Array.from(e.target.files ?? [])
+                e.currentTarget.value = ''
+                void chooseFiles(selected)
+              }}
             />
             <button
               type="button"
@@ -373,7 +432,7 @@ export function ImportDialog({
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault()
-                setFiles(Array.from(e.dataTransfer.files))
+                void chooseFiles(Array.from(e.dataTransfer.files))
               }}
             >
               {files.length ? <FilePlus2 /> : <UploadCloud />}
@@ -385,19 +444,40 @@ export function ImportDialog({
                   : '点击选择或拖入文件'}
               </strong>
               <small>
-                {entity ? '每张图片或视频建立一条资产' : '图片、视频、PDF、DOCX、TXT、Markdown 或 ZIP'}
+                {hasZip
+                  ? reading
+                    ? '正在读取 ZIP 目录，不解压文件内容'
+                    : 'ZIP 按其中的相对路径逐项配置'
+                  : entity
+                    ? '每张图片或视频建立一条资产，也可上传 ZIP'
+                    : '图片、视频、PDF、DOCX、TXT、Markdown 或 ZIP'}
               </small>
             </button>
           </>
         )}
-        <Fields dramaId={dramaId} target={target} multiple={multiple} />
-        <ErrorLine error={error} />
+        {!hasZip && <Fields dramaId={dramaId} target={target} multiple={multiple} />}
+        {archive && (
+          <ArchiveEntries
+            key={archive.file.name + ':' + archive.file.lastModified}
+            ref={archiveRef}
+            entries={archive.entries}
+            target={target}
+            dramaId={dramaId}
+            formRef={formRef}
+          />
+        )}
+        {archive && entity && <Associations dramaId={dramaId} />}
+        <ErrorLine error={error || fileError} />
         <footer>
           {busy && <small>{progress}</small>}
           <Button type="button" variant="outline" disabled={busy} onClick={close}>
             取消
           </Button>
-          <Submit busy={busy} label="确认入库" />
+          <Submit
+            busy={busy}
+            label="确认入库"
+            disabled={!selection && (!!fileError || reading || (hasZip && !archive))}
+          />
         </footer>
       </form>
     </Modal>

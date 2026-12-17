@@ -163,6 +163,9 @@ export async function readUpload(request: Request, dir: string) {
     throw new ApiError('缺少入库选项')
   }
   const input = importSchema.parse(fields)
-  if (input.target === 'entities' && !mediaKind(fileName)) throw new ApiError('资产只支持图片和视频')
+  if (input.archiveEntries && extname(fileName).toLowerCase() !== '.zip')
+    throw new ApiError('只有 ZIP 上传支持逐项配置')
+  if (input.target === 'entities' && !mediaKind(fileName) && extname(fileName).toLowerCase() !== '.zip')
+    throw new ApiError('资产只支持图片、视频或包含这些文件的 ZIP')
   return { input, fileName, path }
 }

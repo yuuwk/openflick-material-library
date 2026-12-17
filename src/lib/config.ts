@@ -64,6 +64,12 @@ const schema = z.object({
     })
     .refine((v) => v.heartbeatSeconds * 2 < v.leaseTimeoutSeconds),
   media: z.object({ ffmpegPath: text, ffprobePath: text, tempDirectory: text }),
+  platformResolver: z.object({
+    enabled: z.boolean(),
+    ytDlpPath: z.string().trim().max(4096),
+    timeoutSeconds: positive.max(3600),
+    maxDurationSeconds: positive.max(21600),
+  }),
   upload: z.object({
     maxImageSizeMB: positive,
     maxVideoSizeMB: positive,

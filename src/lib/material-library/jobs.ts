@@ -12,11 +12,16 @@ import { lockProject, validateReferences } from './relations'
 import { tempDir, readUpload, putFile, removeFiles } from './files'
 
 export const queue = profile + ':material-library'
-export const jobContext = z.object({
-  input: importSchema,
-  keyword: z.string().optional(),
-  results: resultSchema.array().optional(),
-})
+export const jobContext = z.union([
+  z.object({
+    input: importSchema,
+    keyword: z.string().optional(),
+    results: resultSchema.array().optional(),
+    // 仅用户显式重试时更换，崩溃后的自动恢复仍沿用原模型操作键。
+    retryToken: z.string().min(1).max(64).optional(),
+  }),
+  z.object({ download: z.object({ result: resultSchema }).strict() }).strict(),
+])
 export const historyImport = z
   .object({
     historyId: idSchema.describe('本人搜索记录的 ID，使用十进制字符串'),
@@ -31,7 +36,7 @@ export const historyImport = z
 export async function enqueue(request: Request, user: User, dramaId: bigint) {
   const clientId = bound(user)
   const id = nextId()
-  const owner = { id, userId: user.userId, clientId, dramaId, queue }
+  const owner = { id, userId: user.userId, createdBy: user.username, clientId, dramaId, queue }
   if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
     return tempDir(async (dir) => {
       const { input, fileName, path } = await readUpload(request, dir)
@@ -55,6 +60,7 @@ export async function enqueue(request: Request, user: User, dramaId: bigint) {
     })
   }
   const { historyId, indexes, input } = historyImport.parse(await body(request))
+  if (input.archiveEntries) throw new ApiError('搜索入库不支持 ZIP 逐项配置')
   const history = record(
     await db.searchHistory.findFirst({ where: { id: BigInt(historyId), userId: user.userId } }),
   )
@@ -81,7 +87,7 @@ export async function schedule(
   material: LibraryMaterial,
   type: 'retry' | 'vector',
 ) {
-  const { id: materialId, uploadedBy: userId, clientId, dramaId, name } = material
+  const { id: materialId, uploadedBy: userId, createdBy, clientId, dramaId, name } = material
   if (type === 'vector' && !material.summary) throw new ApiError('请先完成盘点')
   const active = await tx.materialJob.findFirst({
     where: { dramaId, materialId, status: { in: ['queued', 'running'] } },
@@ -95,6 +101,7 @@ export async function schedule(
       id,
       dramaId,
       userId,
+      createdBy,
       clientId,
       queue,
       materialId,
@@ -187,11 +194,24 @@ export async function controlJob(request: Request, user: User, id: bigint, actio
     return json({ status: 'cancelled' })
   }
   if (action === 'retry') {
+    const context = jobContext.parse(job.context)
     const updated = await db.$transaction(async (tx) => {
       await lockProject(tx, job.dramaId)
+      const unknownCall = await tx.materialModelCall.findFirst({
+        where: { jobId: id, status: 'unknown' },
+        select: { id: true },
+      })
       const result = await tx.materialJob.updateMany({
         where: { id, workerId: null, status: { in: ['cancelled', 'failed', 'partialFailed'] } },
-        data: { status: 'queued', error: null, attempts: 0, finishedAt: null },
+        data: {
+          status: 'queued',
+          error: null,
+          attempts: 0,
+          finishedAt: null,
+          ...('download' in context || !unknownCall
+            ? {}
+            : { context: { ...context, retryToken: String(nextId()) } }),
+        },
       })
       if (!result.count) throw new ApiError('任务仍在运行或已完成，请稍后刷新', 409)
       const unfinished = { jobId: id, status: { notIn: ['created', 'reused', 'skipped'] } }

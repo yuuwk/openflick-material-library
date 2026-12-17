@@ -1,8 +1,9 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   Clock3,
+  Download,
   Film,
   Globe,
   Image as ImageIcon,
@@ -15,6 +16,7 @@ import {
 import { Button } from './ui/button'
 import {
   api,
+  base,
   date,
   Empty,
   ErrorLine,
@@ -31,7 +33,25 @@ import {
   type Tab,
 } from './library'
 import { ImportDialog } from './forms'
+import { allPageSelected, mergePageSelection } from './page-selection'
 const modes = { image: '图片', video: '视频', web: '网页' }
+function isPageVideo(row: Candidate) {
+  return row.acquisition === 'platform'
+}
+function isCommonsCandidate(row: Candidate) {
+  return [row.url, row.sourcePageUrl].some((value) => {
+    if (!value) return false
+    try {
+      return ['commons.wikimedia.org', 'upload.wikimedia.org'].includes(new URL(value).hostname)
+    } catch {
+      return false
+    }
+  })
+}
+function candidateDownload(row: Candidate) {
+  const params = new URLSearchParams({ kind: row.kind, url: row.url, name: row.title })
+  return base + '/search/download?' + params.toString()
+}
 type SearchRow = {
   id: string
   kind: keyof typeof modes
@@ -60,17 +80,44 @@ function History({ load, close }: { load: (id: string) => void; close: () => voi
   )
 }
 export function SearchPanel({ project, access }: { project: Project; access: Access }) {
-  const [kind, setKind] = useState<keyof typeof modes>('image'),
+  const kind = useLibrary((s) => s.searchKind)
+  const [restoring, setRestoring] = useState(true),
+    [restoreError, setRestoreError] = useState(''),
     [query, change] = useState(''),
     [keyword, setKeyword] = useState<string>(),
     [optimizing, setOptimizing] = useState(false)
   const [result, setResult] = useState<SearchRow>(),
     [history, open] = useState(false),
+    [resultPage, setResultPage] = useState(1),
     [selected, select] = useState<number[]>([]),
+    [downloading, setDownloading] = useState<number[]>([]),
+    [downloadError, setDownloadError] = useState(''),
     [target, saveTo] = useState<Tab>()
   const [preview, show] = useState<Candidate>()
-  const { busy, run, error, clear } = useTask()
+  const { busy: submitting, run, error, clear } = useTask()
+  const busy = submitting || restoring
   const reload = useLibrary((s) => s.reload)
+  useEffect(() => {
+    if (!restoring) return
+    let active = true
+    api<{ row: SearchRow | null }>('/search/latest?kind=' + kind)
+      .then(({ row }) => {
+        if (!active || !row) return
+        change(row.query)
+        setKeyword(row.keyword === row.query ? undefined : row.keyword)
+        setResult(row)
+        setResultPage(1)
+      })
+      .catch((e: Error) => {
+        if (active) setRestoreError(e.message)
+      })
+      .finally(() => {
+        if (active) setRestoring(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [kind, restoring])
   function improve() {
     void run(async () => {
       setOptimizing(true)
@@ -85,6 +132,7 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
     })
   }
   function load(id?: string) {
+    setRestoreError('')
     void run(async () => {
       const row = id
         ? await api<SearchRow>('/search/' + id)
@@ -92,10 +140,45 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
       const showDraft = id ? row.keyword !== row.query : keyword !== undefined
       setKeyword(showDraft ? row.keyword : undefined)
       setResult(row)
+      setResultPage(1)
       change(row.query)
-      setKind(row.kind)
+      useLibrary.setState({ searchKind: row.kind })
       select([])
     })
+  }
+  async function startCandidateDownload(index: number) {
+    if (!result || downloading.includes(index)) return
+    setDownloadError('')
+    setDownloading((items) => [...items, index])
+    try {
+      const { jobId } = await api<{ jobId: string }>('/search/download', 'POST', {
+        dramaId: project.id,
+        historyId: result.id,
+        index,
+      })
+      for (let attempt = 0; attempt < 300; attempt++) {
+        const status = await api<{ status: string; error: string | null; ready: boolean }>(
+          '/search/download-status?jobId=' + jobId,
+        )
+        if (status.ready) {
+          const anchor = document.createElement('a')
+          anchor.href = base + '/search/download?jobId=' + jobId
+          anchor.download = ''
+          document.body.appendChild(anchor)
+          anchor.click()
+          anchor.remove()
+          return
+        }
+        if (['failed', 'cancelled', 'partialFailed'].includes(status.status))
+          throw new Error(status.error || '平台视频解析下载失败')
+        await new Promise((resolve) => setTimeout(resolve, 2000))
+      }
+      throw new Error('平台视频下载等待超时，请稍后重试')
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : '平台视频下载失败')
+    } finally {
+      setDownloading((items) => items.filter((item) => item !== index))
+    }
   }
   const submit = (
     <Button type="submit" disabled={busy || !query.trim() || !(keyword ?? query).trim()}>
@@ -103,6 +186,23 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
     </Button>
   )
   const hasLink = selected.some((i) => result?.results[i].kind === 'link')
+  const hasPageVideo = selected.some((i) => {
+    const row = result?.results[i]
+    return row ? isPageVideo(row) : false
+  })
+  const allVisibleResults = result
+    ? result.results.flatMap((row, index) => {
+        const visible =
+          !isCommonsCandidate(row) &&
+          (result.kind !== 'video' ||
+            (row.kind === 'video' && row.verification !== 'pending' && row.verification !== 'rejected'))
+        return visible ? [{ row, index }] : []
+      })
+    : []
+  const visibleResults = allVisibleResults.slice((resultPage - 1) * 10, resultPage * 10)
+  const visibleIndexes = visibleResults.map(({ index }) => index)
+  const resultTotalPages = Math.ceil(allVisibleResults.length / 10)
+  const rejectedCount = result?.results.filter((row) => row.verification === 'rejected').length ?? 0
   return (
     <>
       <div className="heading">
@@ -122,13 +222,17 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
         {(Object.keys(modes) as (keyof typeof modes)[]).map((k) => (
           <button
             key={k}
-            disabled={busy}
+            disabled={submitting}
             aria-pressed={kind === k}
             onClick={() => {
               if (k === kind) return
-              setKind(k)
+              useLibrary.setState({ searchKind: k })
+              setRestoring(true)
+              setRestoreError('')
+              change('')
               setKeyword(undefined)
               setResult(undefined)
+              setResultPage(1)
               select([])
               clear()
             }}
@@ -154,6 +258,7 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
               disabled={busy}
               onChange={(e) => {
                 change(e.target.value)
+                setRestoreError('')
                 setKeyword(undefined)
                 clear()
               }}
@@ -188,7 +293,7 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
             </div>
             <textarea
               id="optimized-keyword"
-              autoFocus
+              autoFocus={!result}
               rows={2}
               required
               maxLength={300}
@@ -209,20 +314,20 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
         )}
         <small>入库项目 · {project.name}</small>
       </form>
-      <ErrorLine error={error} />
+      <ErrorLine error={error || restoreError || downloadError} />
       {result && (
         <>
           <div className="bar wrap">
             <label className="check">
               <input
                 type="checkbox"
-                checked={!!selected.length && selected.length === result.results.length}
-                onChange={(e) => select(e.target.checked ? result.results.map((_, i) => i) : [])}
+                checked={allPageSelected(selected, visibleIndexes)}
+                onChange={(e) => select(mergePageSelection(selected, visibleIndexes, e.target.checked))}
               />
               全选
             </label>
             <small>
-              {result.results.length} 项 · 已选 {selected.length} 项
+              {allVisibleResults.length} 项有效结果 · 每页 10 项 · 已选 {selected.length} 项
             </small>
             <div className="row push wrap">
               <Button
@@ -248,58 +353,101 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
           {(keyword ?? query).trim() !== result.keyword && (
             <p className="hint">当前结果对应的搜索词 · {result.keyword}</p>
           )}
+          {result.kind === 'video' && rejectedCount > 0 && (
+            <p className="hint">
+              已过滤 {rejectedCount} 条未找到公开视频证据的网页；验证过程不增加 Tavily 调用。
+            </p>
+          )}
           {hasLink && <p className="hint">网页和视频平台链接可作为物料查阅。资产库只接收图片或视频文件。</p>}
+          {hasPageVideo && <p className="hint">平台视频页面将在入库时解析；成功后可在项目空间下载。</p>}
           {!access.bound && <p className="hint">请先在主站绑定客户端再入库。</p>}
         </>
       )}
       {optimizing ? null : busy ? (
         <div className="empty">
           <LoaderCircle className="spin" />
-          正在查询…
+          {restoring
+            ? '正在读取搜索历史…'
+            : kind === 'video'
+              ? '正在检索并验证 10 条可访问视频…'
+              : '正在查询…'}
         </div>
-      ) : result?.results.length ? (
-        <div className="gallery">
-          {result.results.map((row, index) => {
-            const Icon = row.kind === 'video' ? Film : row.kind === 'image' ? ImageIcon : Globe
-            return (
-              <article key={row.url} className={'tile' + (selected.includes(index) ? ' selected' : '')}>
-                <button className="card-open" onClick={() => show(row)}>
-                  <div className="thumb">
-                    {row.kind === 'image' ? (
-                      <img src={row.url} loading="lazy" referrerPolicy="no-referrer" alt={row.title} />
-                    ) : (
-                      <div className="placeholder">
-                        <Icon />
-                        {kinds[row.kind]}
-                      </div>
-                    )}
-                  </div>
-                  <section>
-                    <small>{new URL(row.sourcePageUrl || row.url).hostname}</small>
-                    <strong>{row.title}</strong>
-                  </section>
-                </button>
-                <input
-                  aria-label={'选择结果 ' + (index + 1)}
-                  type="checkbox"
-                  checked={selected.includes(index)}
-                  onChange={(e) =>
-                    select(e.target.checked ? [...selected, index] : selected.filter((n) => n !== index))
-                  }
-                />
-                <a
-                  className="tile-action"
-                  title="打开来源"
-                  href={row.sourcePageUrl || row.url}
-                  target="_blank"
-                  rel="noreferrer"
+      ) : visibleResults.length ? (
+        <>
+          <div className="gallery">
+            {visibleResults.map(({ row, index }) => {
+              const Icon = row.kind === 'video' ? Film : row.kind === 'image' ? ImageIcon : Globe
+              return (
+                <article
+                  key={(result?.id ?? '') + ':' + index + ':' + row.url}
+                  className={'tile' + (selected.includes(index) ? ' selected' : '')}
                 >
-                  <ArrowUpRight />
-                </a>
-              </article>
-            )
-          })}
-        </div>
+                  <button className="card-open" onClick={() => show(row)}>
+                    <div className="thumb">
+                      {row.kind === 'image' ? (
+                        <img src={row.url} loading="lazy" referrerPolicy="no-referrer" alt={row.title} />
+                      ) : (
+                        <div className="placeholder">
+                          <Icon />
+                          {row.acquisition === 'platform' ? '平台视频 · 可解析下载' : kinds[row.kind]}
+                        </div>
+                      )}
+                    </div>
+                    <section>
+                      <small>{new URL(row.sourcePageUrl || row.url).hostname}</small>
+                      <strong>{row.title}</strong>
+                    </section>
+                  </button>
+                  <input
+                    aria-label={'选择结果 ' + (index + 1)}
+                    type="checkbox"
+                    checked={selected.includes(index)}
+                    onChange={(e) =>
+                      select(e.target.checked ? [...selected, index] : selected.filter((n) => n !== index))
+                    }
+                  />
+                  <div className="tile-actions">
+                    {row.kind !== 'link' &&
+                      (isPageVideo(row) ? (
+                        <button
+                          className="tile-action"
+                          aria-label={'下载原始' + kinds[row.kind]}
+                          title={downloading.includes(index) ? '正在解析并下载' : '无需入库，直接解析并下载'}
+                          disabled={downloading.includes(index)}
+                          onClick={() => void startCandidateDownload(index)}
+                        >
+                          {downloading.includes(index) ? <LoaderCircle className="spin" /> : <Download />}
+                        </button>
+                      ) : (
+                        <a
+                          className="tile-action"
+                          aria-label={'下载原始' + kinds[row.kind]}
+                          title={'下载原始' + kinds[row.kind]}
+                          href={candidateDownload(row)}
+                          download
+                        >
+                          <Download />
+                        </a>
+                      ))}
+                    <a
+                      className="tile-action"
+                      aria-label="打开来源"
+                      title="打开来源"
+                      href={row.sourcePageUrl || row.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ArrowUpRight />
+                    </a>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+          {resultTotalPages > 1 && (
+            <Pager page={resultPage} totalPages={resultTotalPages} go={setResultPage} />
+          )}
+        </>
       ) : !result && keyword !== undefined ? null : (
         <Empty
           title={result ? '没有找到相关结果' : '为「' + project.name + '」寻找参考'}
@@ -308,7 +456,12 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
       )}
       {preview && (
         <Modal wide title={preview.title} close={() => show(undefined)}>
-          {preview.kind !== 'link' && (
+          {isPageVideo(preview) ? (
+            <div className="empty">
+              <Film />
+              可点击卡片下载按钮免入库解析下载，也可选择加入物料库。
+            </div>
+          ) : preview.kind !== 'link' ? (
             <div className="preview">
               {preview.kind === 'image' ? (
                 <img src={preview.url} alt={preview.title} referrerPolicy="no-referrer" />
@@ -316,7 +469,7 @@ export function SearchPanel({ project, access }: { project: Project; access: Acc
                 <video src={preview.url} controls />
               )}
             </div>
-          )}
+          ) : null}
           <p>{preview.description}</p>
           <a href={preview.sourcePageUrl || preview.url} target="_blank" rel="noreferrer" className="accent">
             打开来源 ↗

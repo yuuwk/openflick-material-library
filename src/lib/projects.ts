@@ -1,3 +1,4 @@
+import { Prisma } from '@/generated/prisma/client'
 import { z } from 'zod'
 import { admin, allowed, directory, type User } from './auth'
 import { db } from './db'
@@ -31,6 +32,52 @@ async function saveProject(input: z.infer<typeof project>, id?: bigint) {
   })
 }
 
+type ProjectEpisodeRow = { drama_id: bigint; episode: string; count: number }
+async function projectEpisodes(ids: bigint[]) {
+  const result = new Map<string, { episode: number; count: number }[]>()
+  if (!ids.length) return result
+  const rows = await db.$queryRaw<ProjectEpisodeRow[]>`
+    WITH project_episode AS (
+      SELECT DISTINCT material.drama_id, e.episode FROM library_material material
+      CROSS JOIN LATERAL unnest(string_to_array(material.applicable_episodes, ',')) AS e(episode)
+      WHERE material.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
+      UNION
+      SELECT DISTINCT asset.drama_id, e.episode FROM library_entity asset
+      CROSS JOIN LATERAL unnest(string_to_array(asset.applicable_episodes, ',')) AS e(episode)
+      WHERE asset.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
+    ), episode_item AS (
+      SELECT material.drama_id, e.episode, 'material' AS source, material.id
+      FROM library_material material
+      CROSS JOIN LATERAL unnest(string_to_array(material.applicable_episodes, ',')) AS e(episode)
+      WHERE material.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
+      UNION
+      SELECT asset.drama_id, e.episode, 'entity' AS source, asset.id
+      FROM library_entity asset
+      CROSS JOIN LATERAL unnest(string_to_array(asset.applicable_episodes, ',')) AS e(episode)
+      WHERE asset.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
+      UNION ALL
+      SELECT material.drama_id, p.episode, 'material', material.id
+      FROM library_material material
+      JOIN project_episode p ON p.drama_id = material.drama_id
+      WHERE material.drama_id IN (${Prisma.join(ids)}) AND material.applicable_episodes = '-1'
+      UNION ALL
+      SELECT asset.drama_id, p.episode, 'entity', asset.id
+      FROM library_entity asset
+      JOIN project_episode p ON p.drama_id = asset.drama_id
+      WHERE asset.drama_id IN (${Prisma.join(ids)}) AND asset.applicable_episodes = '-1'
+    )
+    SELECT drama_id, episode, COUNT(*)::integer AS count
+    FROM episode_item
+    GROUP BY drama_id, episode
+    ORDER BY drama_id, episode::integer
+  `
+  for (const row of rows) {
+    const key = row.drama_id.toString()
+    result.set(key, [...(result.get(key) ?? []), { episode: Number(row.episode), count: Number(row.count) }])
+  }
+  return result
+}
+
 export async function projects(request: Request, user: User) {
   if (request.method === 'POST') {
     admin(user)
@@ -51,7 +98,13 @@ export async function projects(request: Request, user: User) {
     }),
     db.libraryDrama.count({ where }),
   ])
-  return json({ items, page, total, totalPages: Math.ceil(total / pageSize) })
+  const episodes = await projectEpisodes(items.map((item) => item.id))
+  return json({
+    items: items.map((item) => ({ ...item, episodes: episodes.get(item.id.toString()) ?? [] })),
+    page,
+    total,
+    totalPages: Math.ceil(total / pageSize),
+  })
 }
 export const projectMembers = z
   .object({
@@ -130,7 +183,10 @@ async function deleteProject(request: Request, dramaId: bigint) {
         throw new ApiError('项目文件归属异常，未执行删除', 409)
       for (const job of jobs) {
         if (!job.ossKey) continue
-        if (!job.ossKey.startsWith(config.oss.prefix + 'uploads/' + job.id + '.'))
+        if (
+          !job.ossKey.startsWith(config.oss.prefix + 'uploads/' + job.id + '.') &&
+          !job.ossKey.startsWith(config.oss.prefix + 'downloads/' + job.id + '.')
+        )
           throw new ApiError('任务文件归属异常，未执行删除', 409)
         keys.add(job.ossKey)
       }

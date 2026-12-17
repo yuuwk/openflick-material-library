@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptsOrigin } from '../src/lib/auth'
 import { createHash } from 'node:crypto'
+import { Readable } from 'node:stream'
 import { join, resolve } from 'node:path'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,9 +22,16 @@ import {
 } from '../src/lib/material-library/contracts'
 import { parseInventory, vectorLiteral } from '../src/lib/material-library/models'
 import { archivePath } from '../src/lib/material-library/media'
-import { downloadMedia, publicUrl } from '../src/lib/material-library/download'
+import { downloadMedia, publicUrl, streamMediaDownload } from '../src/lib/material-library/download'
 import { documentText } from '../src/lib/material-library/documents'
-import { candidates } from '../src/lib/search'
+import { candidates, resultSchema, search, videoSearchRounds } from '../src/lib/search'
+import { creator } from '../src/components/library'
+
+test('创建者使用入库用户名快照，历史空值有明确占位', () => {
+  assert.equal(creator('小林'), '小林')
+  assert.equal(creator('  小林  '), '小林')
+  for (const value of [null, undefined, '', '   ']) assert.equal(creator(value), '未知用户')
+})
 
 test('只允许配置中的主站和额外站点提交写请求', () => {
   const sites = { baseUrl: 'https://example.com', additionalOrigins: ['https://www.example.com'] }
@@ -60,6 +68,38 @@ test('关联物料只用英文逗号，保持顺序、去重、不丢精度', ()
   assert.equal(idSchema.safeParse(Number(a)).success, false)
   assert.equal(importSchema.safeParse({ target: 'materials', materialIds: a }).success, false)
 })
+test('ZIP 逐项配置校验路径、目标类型、公共字段和重复项', () => {
+  const entry = {
+    path: '目录/角色.png',
+    name: '角色一',
+    applicableEpisodes: '2,1',
+    tags: ['人工'],
+    remark: '保留',
+  }
+  const parsed = importSchema.parse({ target: 'materials', archiveEntries: [entry] })
+  assert.equal(parsed.archiveEntries?.[0].name, '角色一')
+  assert.equal(parsed.archiveEntries?.[0].applicableEpisodes, '1,2')
+  assert.deepEqual(parsed.archiveEntries?.[0].tags, ['人工'])
+  assert.equal(
+    importSchema.safeParse({
+      target: 'entities',
+      materialIds: '',
+      archiveEntries: [{ ...entry, type: 'character' }],
+    }).success,
+    true,
+  )
+  for (const input of [
+    { target: 'materials', archiveEntries: [{ ...entry, path: '../越界.png' }] },
+    { target: 'materials', archiveEntries: [{ ...entry, path: '程序.exe' }] },
+    { target: 'materials', archiveEntries: [entry, { ...entry, path: '目录/角色.PNG' }] },
+    { target: 'entities', archiveEntries: [entry] },
+    { target: 'entities', archiveEntries: [{ ...entry, path: '文档.txt', type: 'scene' }] },
+    { target: 'materials', archiveEntries: [{ ...entry, type: 'scene' }] },
+    { target: 'materials', name: '公共名称', archiveEntries: [entry] },
+  ])
+    assert.equal(importSchema.safeParse(input).success, false, JSON.stringify(input))
+})
+
 test('全集、部分集数和未指定遵从主站语义', () => {
   assert.equal(episodesSchema.parse('10, 1,1'), '1,10')
   assert.ok(hasEpisode('-1', 7))
@@ -120,6 +160,70 @@ test('网页和直链分开，去重并丢弃不支持的 URL', () => {
   ])
     assert.throws(() => publicUrl(v))
 })
+test('视频检索先国外、再国内平台、最后扩大中文检索', () => {
+  const rounds = videoSearchRounds('上海街景')
+  assert.ok(rounds[0].excludeDomains?.includes('bilibili.com'))
+  assert.ok(rounds[1].includeDomains?.includes('bilibili.com'))
+  assert.ok(rounds[1].includeDomains?.includes('douyin.com'))
+  assert.equal(rounds[2].includeDomains, undefined)
+  assert.equal(rounds.length, 3)
+})
+test('Commons 页面和直链均不进入新候选，旧历史字段仍可读取', async () => {
+  const items = candidates(
+    {
+      results: [
+        { url: 'https://commons.wikimedia.org/wiki/File:Test_Street.webm', title: '开放视频' },
+        { url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.ogv' },
+        { url: 'https://example.org/video.mp4' },
+        { url: 'https://example.org/watch' },
+      ],
+    },
+    'video',
+  )
+  assert.deepEqual(
+    items.map((item) => item.url),
+    ['https://example.org/video.mp4', 'https://example.org/watch'],
+  )
+  const images = candidates(
+    {
+      images: [
+        { url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.jpg' },
+        { url: 'https://example.org/scene.jpg' },
+      ],
+    },
+    'image',
+  )
+  assert.deepEqual(
+    images.map((item) => item.url),
+    ['https://example.org/scene.jpg'],
+  )
+  const legacy = resultSchema.parse({
+    title: '旧 Commons 历史',
+    description: '',
+    url: 'https://commons.wikimedia.org/wiki/File:Old.webm',
+    kind: 'video',
+    acquisition: 'commons',
+    provider: 'commons',
+  })
+  assert.equal(legacy.acquisition, 'commons')
+  const owner = {
+    userId: '1',
+    username: 'test',
+    isAdmin: true,
+    boundClientId: null,
+  } as Parameters<typeof search>[1]
+  await assert.rejects(
+    search(
+      new Request(
+        'https://example.org/material-library/api/search/download?kind=video&url=' +
+          encodeURIComponent('https://upload.wikimedia.org/wikipedia/commons/a/ab/Test.ogv'),
+      ),
+      owner,
+      'download',
+    ),
+    /Commons 来源已停用/,
+  )
+})
 test('媒体下载在跳转前后都标明服务身份，失败时保留来源站状态码', async (t) => {
   t.mock.method(dns, 'lookup', async () => ({ address: '8.8.8.8', family: 4 }))
   const calls: string[] = []
@@ -139,6 +243,26 @@ test('媒体下载在跳转前后都标明服务身份，失败时保留来源�
     /HTTP 403/,
   )
   assert.deepEqual(calls, ['/start', '/image.png'])
+})
+test('搜索媒体以同源附件流式下载，保留内容并清理文件名', async (t) => {
+  t.mock.method(dns, 'lookup', async () => ({ address: '8.8.8.8', family: 4 }))
+  t.mock.method(undici, 'request', async () => ({
+    statusCode: 200,
+    headers: { 'content-type': 'image/png', 'content-length': '4' },
+    body: Readable.from([Buffer.from('test')]),
+  }))
+  const response = await streamMediaDownload(
+    'https://example.org/image.png',
+    'image',
+    '街景/参考',
+    new AbortController().signal,
+  )
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'image/png')
+  assert.equal(response.headers.get('content-length'), '4')
+  assert.match(response.headers.get('content-disposition')!, /^attachment;/)
+  assert.ok(response.headers.get('content-disposition')!.includes(encodeURIComponent('街景_参考.png')))
+  assert.equal(Buffer.from(await response.arrayBuffer()).toString(), 'test')
 })
 test('ZIP 文件名在 Windows 和 macOS 均按相对路径处理', () => {
   for (const name of ['../outside', '/outside', 'foo/../../bar', 'Z:\\outside', 'foo:bar', 'a\\b', 'con.txt'])

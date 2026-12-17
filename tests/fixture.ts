@@ -25,7 +25,9 @@ export const calls = {
   embedding: 0,
   optimize: 0,
   rejectVector: false,
+  unknownVector: false,
   rejectCleanup: false,
+  rejectUploadCleanup: false,
   holdInventory: false,
 }
 export const mock = createServer(async (req, res) => {
@@ -78,17 +80,48 @@ export const mock = createServer(async (req, res) => {
   if (url.pathname.endsWith(':embedContent')) {
     calls.embedding++
     if (calls.rejectVector) return json({ error: 'test rejection' }, 429)
+    if (calls.unknownVector) {
+      req.socket.destroy()
+      return
+    }
     return json({ embedding: { values: Array(768).fill(0.05) } })
   }
   if (url.pathname === '/search') {
     calls.search++
-    calls.lastQuery = JSON.parse(bytes.toString()).query
+    const request = JSON.parse(bytes.toString())
+    calls.lastQuery = request.query
+    const domestic =
+      Array.isArray(request.include_domains) && request.include_domains.includes('bilibili.com')
     return json({
       images: [{ url: 'https://example.org/scene.jpg', description: '测试图片' }],
       results: [
         { title: '上海城市记忆', url: 'https://example.org/history', content: '街道和建筑' },
         { title: '上海图书馆', url: 'https://example.org/library' },
         { title: '街景记录', url: 'https://example.org/video.mp4' },
+        {
+          title: '开放街景影像',
+          url: 'https://example.org/open-video.mp4',
+          content: '可直接下载的公开视频',
+        },
+        {
+          title: '缺失影像',
+          url: 'https://commons.wikimedia.org/wiki/File:Missing.webm',
+          content: 'Commons 候选应在进入解析前被过滤',
+        },
+        ...(domestic
+          ? [
+              {
+                title: 'B站街道实拍',
+                url: 'https://www.bilibili.com/video/BV1ab411c7XY/',
+                content: '公开平台单视频页面',
+              },
+              ...Array.from({ length: 6 }, (_, index) => ({
+                title: `上海街景补充 ${index + 1}`,
+                url: `https://example.org/domestic-${index + 1}.mp4`,
+                content: '上海街道实拍视频',
+              })),
+            ]
+          : []),
       ],
     })
   }
@@ -99,6 +132,8 @@ export const mock = createServer(async (req, res) => {
     return
   }
   if (req.method === 'DELETE' && calls.rejectCleanup && url.pathname.includes('/materials/'))
+    return json({}, 403)
+  if (req.method === 'DELETE' && calls.rejectUploadCleanup && url.pathname.includes('/uploads/'))
     return json({}, 403)
   if (req.method === 'DELETE') {
     objects.delete(url.pathname)
@@ -115,6 +150,9 @@ export const mock = createServer(async (req, res) => {
           ? 'image/png'
           : 'application/octet-stream',
       'Content-Length': data.length,
+      ...(url.searchParams.get('response-content-disposition')
+        ? { 'Content-Disposition': url.searchParams.get('response-content-disposition')! }
+        : {}),
     })
     res.end(data)
     return
@@ -218,7 +256,16 @@ export async function fixture(fn: (db: Client, startWorker: () => ChildProcess) 
   function start(worker = false) {
     const args = worker
       ? ['--require', './tests/remote.cjs', '--import', 'tsx', 'src/worker/index.ts']
-      : ['node_modules/next/dist/bin/next', 'start', '-p', '46689', '-H', '127.0.0.1']
+      : [
+          '--require',
+          './tests/remote.cjs',
+          'node_modules/next/dist/bin/next',
+          'start',
+          '-p',
+          '46689',
+          '-H',
+          '127.0.0.1',
+        ]
     const child = spawn(process.execPath, args, {
       env: { ...env, SNOWFLAKE_WORKER_ID: worker ? '2' : '1' },
       windowsHide: true,
@@ -235,6 +282,7 @@ export async function fixture(fn: (db: Client, startWorker: () => ChildProcess) 
       await database.query(readFileSync('prisma/migrations/' + migration + '/migration.sql', 'utf8'))
     }
     mock.listen(46688, '127.0.0.1')
+    sample('platform.mp4', '0x7a5c48')
     await once(mock, 'listening')
     const web = start()
     await waitFor(async () => {

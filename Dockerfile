@@ -1,7 +1,10 @@
 FROM node:24-bookworm-slim AS base
 WORKDIR /srv/library
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates ffmpeg python3 python3-venv && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/yt-dlp \
+    && /opt/yt-dlp/bin/pip install --no-cache-dir yt-dlp==2026.11.23 \
+    && ln -s /opt/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp
 
 FROM base AS build
 COPY package.json package-lock.json ./

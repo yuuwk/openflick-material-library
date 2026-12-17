@@ -4,6 +4,7 @@ import { db } from '../lib/db'
 import { config } from '../lib/config'
 import { markInterrupted, queue } from '../lib/material-library/jobs'
 import { executeJob } from './process'
+import { cleanupResolvedUploads } from './staging'
 import { removeFiles } from '../lib/material-library/files'
 
 const cfg = config.worker
@@ -77,6 +78,28 @@ async function cleanupDeletedFiles() {
   }
   return batch.length
 }
+async function cleanupDirectDownloads() {
+  const jobs = await db.materialJob.findMany({
+    where: {
+      type: 'download',
+      ossKey: { not: null },
+      OR: [
+        { status: 'completed', finishedAt: { lt: new Date(Date.now() - 24 * 3600_000) } },
+        { status: { in: ['failed', 'cancelled'] } },
+      ],
+    },
+    take: 10,
+    orderBy: { updatedAt: 'asc' },
+  })
+  for (const job of jobs) {
+    if (!job.ossKey) continue
+    await removeFiles([job.ossKey])
+    await db.materialJob.updateMany({
+      where: { id: job.id, ossKey: job.ossKey, status: job.status },
+      data: { ossKey: null },
+    })
+  }
+}
 export async function run() {
   if (!cfg.enabled) return
   let stopping = false
@@ -106,11 +129,21 @@ export async function run() {
     }
   }
   async function cleanupLoop() {
+    let nextDownloadCleanup = 0,
+      nextUploadCleanup = 0
     while (!stopping) {
       try {
         if (await cleanupDeletedFiles()) continue
+        if (Date.now() >= nextUploadCleanup) {
+          await cleanupResolvedUploads()
+          nextUploadCleanup = Date.now() + 60_000
+        }
+        if (Date.now() >= nextDownloadCleanup) {
+          await cleanupDirectDownloads()
+          nextDownloadCleanup = Date.now() + 3600_000
+        }
       } catch (e) {
-        console.error('项目文件清理异常', e instanceof Error ? e.name : '')
+        console.error('文件清理异常', e instanceof Error ? e.name : '')
       }
       await sleep(cfg.pollIntervalMs)
     }

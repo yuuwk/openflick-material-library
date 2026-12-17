@@ -26,8 +26,15 @@ export function vectorLiteral(vector: number[]) {
     throw new ApiError('向量维度或数值无效')
   return '[' + vector.join(',') + ']'
 }
-const inventoryDispatcher = new Agent({ connect: { family: 4, autoSelectFamily: false, timeout: 10000 } })
-type ModelResult = { result: Prisma.InputJsonValue; inputTokens: number; outputTokens: number }
+// Node's default 10s connect timeout is too short for occasional model network delays.
+// Keep connection setup bounded independently from the existing whole-request timeout.
+const modelDispatcher = new Agent({ connect: { family: 4, autoSelectFamily: false, timeout: 30000 } })
+type ModelResult = {
+  result: Prisma.InputJsonValue
+  inputTokens: number
+  outputTokens: number
+  costCNY?: number
+}
 export class RejectedCall extends ApiError {}
 export async function modelCall(
   owner: CallOwner,
@@ -69,13 +76,15 @@ export async function modelCall(
     throw error
   }
   const rates = config.pricing
-  const cost =
+  const estimatedCost =
     model === 'tavily'
       ? rates.tavilyPerCall
       : ((model === EMBEDDING_MODEL ? rates.embeddingInputPerMillion : rates.visionInputPerMillion) *
           response.inputTokens +
           rates.visionOutputPerMillion * response.outputTokens) /
         1_000_000
+  const cost = response.costCNY ?? estimatedCost
+  if (!Number.isFinite(cost) || cost < 0) throw new Error('模型调用费用无效')
   // Persist provider output before settlement/indexing, so their retries don't call the model again.
   row = await prisma.materialModelCall.update({
     where: { id },
@@ -94,6 +103,7 @@ async function post(
   key: string,
   body: unknown,
   google = false,
+  timeoutMs?: number,
 ): Promise<Record<string, unknown>> {
   let response: Pick<Response, 'ok' | 'status' | 'text'>
   try {
@@ -106,12 +116,10 @@ async function post(
         ...(google ? { 'x-goog-api-key': key } : { Authorization: `Bearer ${key}` }),
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(google ? config.embedding.timeout : config.vision.timeout),
+      signal: AbortSignal.timeout(timeoutMs ?? (google ? config.embedding.timeout : config.vision.timeout)),
     }
     // Pair the pool with its SDK fetch; Node and DOM RequestInit expose different dispatcher types.
-    response = google
-      ? await fetch(url, options)
-      : await inventoryFetch(url, { ...options, dispatcher: inventoryDispatcher })
+    response = await inventoryFetch(url, { ...options, dispatcher: modelDispatcher })
   } catch (error) {
     // Persist only a safe transport code, never SDK messages containing headers, keys or provider URLs.
     const cause = (error as { cause?: { code?: unknown } } | null)?.cause
@@ -151,23 +159,36 @@ export function parseInventory(value: unknown) {
   return semanticSchema.strip().parse(input)
 }
 
-async function ark(owner: CallOwner, operation: string, billing: string, prompt: string, frames: string[]) {
+async function ark(
+  owner: CallOwner,
+  operation: string,
+  billing: string,
+  prompt: string,
+  frames: string[],
+  timeoutMs?: number,
+) {
   const cfg = config.vision
   if (!cfg.apiKey) throw new ApiError('未配置 ARK_API_KEY', 503)
   return await modelCall(owner, operation, VISION_MODEL, billing, async () => {
-    const data = await post(cfg.baseUrl + '/responses', cfg.apiKey, {
-      model: VISION_MODEL,
-      max_output_tokens: cfg.maxOutputTokens,
-      input: [
-        {
-          role: 'user',
-          content: [
-            ...frames.map((image_url) => ({ type: 'input_image', image_url })),
-            { type: 'input_text', text: prompt },
-          ],
-        },
-      ],
-    })
+    const data = await post(
+      cfg.baseUrl + '/responses',
+      cfg.apiKey,
+      {
+        model: VISION_MODEL,
+        max_output_tokens: cfg.maxOutputTokens,
+        input: [
+          {
+            role: 'user',
+            content: [
+              ...frames.map((image_url) => ({ type: 'input_image', image_url })),
+              { type: 'input_text', text: prompt },
+            ],
+          },
+        ],
+      },
+      false,
+      timeoutMs,
+    )
     const output = data.output as Array<{ content?: Array<{ text?: string }> }> | undefined
     const text =
       typeof data.output_text === 'string'
@@ -188,6 +209,17 @@ async function ark(owner: CallOwner, operation: string, billing: string, prompt:
     // Store raw text even if semantic validation fails: provider usage is still real and must be billed.
     return { result: text, inputTokens: usage.input_tokens!, outputTokens: usage.output_tokens! }
   })
+}
+export async function textCompletion(
+  owner: CallOwner,
+  operation: string,
+  billing: string,
+  prompt: string,
+  timeoutMs = 20000,
+) {
+  const result = await ark(owner, operation, billing, prompt, [], timeoutMs)
+  if (typeof result !== 'string' || !result.trim()) throw new ApiError('模型未返回文本结果')
+  return result.trim()
 }
 export async function optimize(owner: CallOwner, query: string, kind: string) {
   const result = await ark(

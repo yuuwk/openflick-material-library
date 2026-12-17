@@ -14,27 +14,28 @@
 
 `configs/application.yaml`、`application-{dev|prod|test}.yaml`、`application-{环境}.local.yaml` 依次加载，后者覆盖同组同名字段。`.local.yaml` 与 `.env` 均不提交。YAML 中形如 `${NAME}` 的完整字段值从环境读取，直接填写非敏感值时可以放到环境对应的 YAML。生产机请为本服务使用单独的配置文件。
 
-| 配置 | 含义 |
-| --- | --- |
-| `APP_PROFILE` | 本地 dev，部署 prod，隔离测试 test。Web、迁移和 Worker 使用相同环境 |
-| `OPENFLICK_BASE_URL` | 用户浏览器实际访问的主站 origin，包含协议及非默认端口。写请求按此校验来源 |
-| `openflick.additionalOrigins` | 可在生产服务器的 `configs/application-prod.local.yaml` 中列出同一主站的额外 origin，例如 `["https://www.example.com"]`。默认空列表，写请求只接受明确配置的来源 |
-| `OPENFLICK_INTERNAL_URL` | 主站内网地址，例如同网络的 http://app:3000，避免经公网入口绕回 |
-| `OPENFLICK_SERVICE_SECRET` | 与主站新配置相同的服务凭证 |
-| `DATABASE_URL` | 本服务专用的 PostgreSQL 连接，优先于 YAML 的 host、port、username、password、database。schema 为 public。连接时区 UTC |
-| `DB_PASSWORD` | Compose 创建本服务 PG 账号的原始密码。URL 中的同一密码需按 URL 组件编码 |
-| `OPENFLICK_NETWORK` | 主站 Nginx 与 app 共同所在的 Docker 网络，按实际名称设置 |
-| `WEB_NODE_ID`、`WORKER_NODE_ID` | Compose 分别传给 Web 和 Worker 的 SNOWFLAKE_WORKER_ID，默认 1 和 2。每一进程须独占节点号，范围 0–31。运行后不要修改 epoch |
-| `OSS_REGION`、`OSS_ENDPOINT`、`OSS_BUCKET` | 复用原私有 Bucket。Endpoint 使用 HTTPS 域名，签名 URL 必须能被浏览器访问 |
-| `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | 仅授予本服务 OSS 前缀下上传、分片上传、读取、删除所需权限。默认前缀 material-center/ |
-| `TAVILY_API_KEY` | 服务端 Tavily 网页、图片与视频搜索 |
-| `ARK_API_KEY` | 火山方舟 Responses API，物料盘点和搜索词优化 |
-| `GEMINI_API_KEY` | Gemini 文本向量，入库及语义查询 |
-| `vision.baseUrl`、`embedding.baseUrl` | YAML 中的模型服务地址，分别截至 /api/v3 和 /v1beta，末尾不带斜线 |
-| `pricing.*` | 延续主站已有估算口径，Tavily 按次，视觉及向量按百万 Token，人民币。需与业务费率核对 |
-| `media.*`、`upload.*` | 可执行文件、临时目录、单文件上限。默认图片及文档各 50 MiB、视频 2048 MiB、ZIP 4096 MiB |
-| `worker.*` | 并发、轮询、心跳、过期时间、最大恢复次数。生产默认 1 并发，15 秒心跳，90 秒超时 |
-| `oss.signedUrlExpireSeconds` | 已签发的文件地址有效期，默认 3600 秒。授权撤销会阻止再次申请下载，已签发的临时链接在过期前仍可能可用 |
+| 配置                                         | 含义                                                                                                                                                           |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_PROFILE`                                | 本地 dev，部署 prod，隔离测试 test。Web、迁移和 Worker 使用相同环境                                                                                            |
+| `OPENFLICK_BASE_URL`                         | 用户浏览器实际访问的主站 origin，包含协议及非默认端口。写请求按此校验来源                                                                                      |
+| `openflick.additionalOrigins`                | 可在生产服务器的 `configs/application-prod.local.yaml` 中列出同一主站的额外 origin，例如 `["https://www.example.com"]`。默认空列表，写请求只接受明确配置的来源 |
+| `OPENFLICK_INTERNAL_URL`                     | 主站内网地址，例如同网络的 http://app:3000，避免经公网入口绕回                                                                                                 |
+| `OPENFLICK_SERVICE_SECRET`                   | 与主站新配置相同的服务凭证                                                                                                                                     |
+| `DATABASE_URL`                               | 本服务专用的 PostgreSQL 连接，优先于 YAML 的 host、port、username、password、database。schema 为 public。连接时区 UTC                                          |
+| `DB_PASSWORD`                                | Compose 创建本服务 PG 账号的原始密码。URL 中的同一密码需按 URL 组件编码                                                                                        |
+| `OPENFLICK_NETWORK`                          | 主站 Nginx 与 app 共同所在的 Docker 网络，按实际名称设置                                                                                                       |
+| `WEB_NODE_ID`、`WORKER_NODE_ID`              | Compose 分别传给 Web 和 Worker 的 SNOWFLAKE_WORKER_ID，默认 1 和 2。每一进程须独占节点号，范围 0–31。运行后不要修改 epoch                                      |
+| `OSS_REGION`、`OSS_ENDPOINT`、`OSS_BUCKET`   | 复用原私有 Bucket。Endpoint 使用 HTTPS 域名，签名 URL 必须能被浏览器访问                                                                                       |
+| `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | 仅授予本服务 OSS 前缀下上传、分片上传、读取、删除所需权限。默认前缀 material-center/                                                                           |
+| `TAVILY_API_KEY`                             | 服务端 Tavily 网页、图片与视频搜索                                                                                                                             |
+| `ARK_API_KEY`                                | 火山方舟 Responses API，物料盘点和搜索词优化                                                                                                                   |
+| `GEMINI_API_KEY`                             | Gemini 文本向量，入库及语义查询                                                                                                                                |
+| `vision.baseUrl`、`embedding.baseUrl`        | YAML 中的模型服务地址，分别截至 /api/v3 和 /v1beta，末尾不带斜线                                                                                               |
+| `pricing.*`                                  | 延续主站已有估算口径，Tavily 按次，视觉及向量按百万 Token，人民币。需与业务费率核对                                                                            |
+| `media.*`、`upload.*`                        | 可执行文件、临时目录、单文件上限。默认图片及文档各 50 MiB、视频 2048 MiB、ZIP 4096 MiB                                                                         |
+| `platformResolver.*`、`YT_DLP_PATH`          | 公开 HTTPS 视频页的元数据探测和单视频下载，B站支持 DASH 合并。容器内置固定版本 yt-dlp；默认 10 分钟超时、单视频最长 1 小时，不读取 Cookie 或本机配置           |
+| `worker.*`                                   | 并发、轮询、心跳、过期时间、最大恢复次数。生产默认 1 并发，15 秒心跳，90 秒超时                                                                                |
+| `oss.signedUrlExpireSeconds`                 | 已签发的文件地址有效期，默认 3600 秒。授权撤销会阻止再次申请下载，已签发的临时链接在过期前仍可能可用                                                           |
 
 不要用主站业务数据库执行迁移。迁移只创建初始表和 vector 扩展，未定义从旧系统迁入资料的任务。默认向量为 768 维，每份物料一条；更换模型应重建向量，切换维度需要先修改数据库类型并迁移。
 

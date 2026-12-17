@@ -36,6 +36,8 @@ model LibraryMaterial {
   id                 BigInt        @id
   dramaId            BigInt        @map("drama_id")
   uploadedBy         String        @map("uploaded_by")
+  /// 创建者用户名快照；uploadedBy 保留主站用户 ID。
+  createdBy          String?       @map("created_by")
   clientId           String        @map("client_id")
   name               String        @db.VarChar(255)
   fileName           String        @map("file_name")
@@ -86,6 +88,8 @@ model LibraryEntity {
   id                 BigInt       @id
   dramaId            BigInt       @map("drama_id")
   uploadedBy         String       @map("uploaded_by")
+  /// 创建者用户名快照；uploadedBy 保留主站用户 ID。
+  createdBy          String?      @map("created_by")
   name               String       @db.VarChar(255)
   type               String
   kind               String
@@ -111,7 +115,7 @@ model LibraryEntity {
 
 // Only server-generated object keys survive the project deletion transaction, until OSS acknowledges removal.
 model DeletedProjectFile {
-  ossKey String @id @map("oss_key")
+  ossKey  String   @id @map("oss_key")
   retryAt DateTime @default(now()) @map("retry_at") @db.Timestamptz(3)
 
   @@index([retryAt])
@@ -122,6 +126,8 @@ model MaterialJob {
   id          BigInt            @id
   dramaId     BigInt            @map("drama_id")
   userId      String            @map("user_id")
+  /// 任务创建者的用户名快照，供入库结果记录创建人。
+  createdBy   String?           @map("created_by")
   clientId    String            @map("client_id")
   type        String
   title       String

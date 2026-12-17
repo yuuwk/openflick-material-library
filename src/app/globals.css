@@ -342,6 +342,63 @@ summary strong,
 .projects button[aria-pressed='true'] small {
   color: #a14023;
 }
+.project-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.project-select span {
+  padding-right: 30px;
+}
+.project-count {
+  position: absolute;
+  right: 13px;
+  font-size: 12px;
+  color: var(--muted);
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.projects .project-toggle {
+  position: absolute;
+  right: 5px;
+  width: 32px;
+  padding: 8px;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  background: #f4eee8;
+  transition: opacity 120ms ease;
+}
+.project-row:hover .project-toggle,
+.project-toggle:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.project-row:hover .project-count,
+.project-row:has(.project-toggle:focus-visible) .project-count {
+  opacity: 0;
+}
+.project-node {
+  display: grid;
+  gap: 5px;
+}
+.episode-list {
+  display: grid;
+  gap: 5px;
+}
+.projects .episode-list button {
+  padding: 7px 13px 7px 38px;
+  font-size: 13px;
+}
+@media (hover: none) {
+  .projects .project-toggle {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .project-count {
+    display: none;
+  }
+}
 main {
   padding: 34px 0 85px clamp(24px, 3vw, 52px);
   min-width: 0;
@@ -601,6 +658,17 @@ label.check {
 .tile-action:hover {
   color: var(--accent);
 }
+.tile-actions {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  top: 11px;
+  right: 10px;
+}
+.tile-actions .tile-action {
+  position: static;
+  flex: none;
+}
 .empty {
   min-height: 320px;
   display: flex;
@@ -695,6 +763,53 @@ label textarea {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 15px;
+}
+.archive-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-right: 3px;
+}
+.archive-list .hint {
+  margin: 0;
+}
+.archive-entry {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: white;
+  overflow: hidden;
+}
+.archive-path {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 12px;
+  text-align: left;
+}
+.archive-path span {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.archive-path small {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.archive-path svg {
+  transition: transform 0.15s;
+}
+.archive-path svg.expanded {
+  transform: rotate(90deg);
+}
+.archive-fields {
+  display: grid;
+  gap: 15px;
+  padding: 14px;
+  border-top: 1px solid var(--rule);
+  background: #fcfaf7;
 }
 .grantlist {
   max-height: min(41vh, 390px);

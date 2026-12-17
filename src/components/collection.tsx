@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Check,
   ChevronDown,
@@ -19,6 +19,7 @@ import {
 import { Button } from './ui/button'
 import {
   api,
+  creator,
   download,
   Empty,
   episodes,
@@ -43,6 +44,8 @@ import {
   type Tab,
 } from './library'
 import { ImportDialog } from './forms'
+import { runBatchDownload } from './batch-download'
+import { EpisodeInput } from './episode-input'
 import { Detail } from './detail'
 const filters = {
   kind: '',
@@ -62,25 +65,34 @@ function Collection({
   access,
   tab,
   upload,
+  episode,
+  onClearEpisode,
 }: {
   project: Project
   access: Access
   tab: Tab
   upload: () => void
+  episode?: number
+  onClearEpisode?: () => void
 }) {
   const entity = tab === 'entities',
     id = project.id,
     base = route(id) + '/' + tab
+  const initialFilters = { ...filters, episode: episode ? String(episode) : '' }
   const { notice, reload, revision } = useLibrary()
   const { data: tags } = useData<string[]>(route(id) + '/tags', revision)
-  const [form, set] = useState(filters),
-    [query, apply] = useState(filters)
+  const [form, set] = useState(initialFilters),
+    [query, apply] = useState(initialFilters)
   const [page, go] = useState(1),
-    [advanced, show] = useState(false),
+    [advanced, show] = useState(!!episode),
     [selected, select] = useState<string[]>([])
   const [detail, view] = useState<Item>(),
     [confirm, ask] = useState<string[]>(),
-    [batch, edit] = useState(false)
+    [batch, edit] = useState(false),
+    [batchDownloading, setBatchDownloading] = useState(false),
+    [showDownloadHelp, setShowDownloadHelp] = useState(false),
+    [batchProgress, setBatchProgress] = useState('')
+  const downloadController = useRef<AbortController | null>(null)
   const [result, setResult] = useState<Page<Item>>()
   const { error, busy, run, clear } = useTask()
   const semantic = query.mode !== 'keyword' && !!query.keyword
@@ -97,7 +109,9 @@ function Collection({
     const timer = setTimeout(reload, 4000)
     return () => clearTimeout(timer)
   }, [data, reload])
+  useEffect(() => () => downloadController.current?.abort(), [])
   function reset() {
+    onClearEpisode?.()
     set(filters)
     apply(filters)
     go(1)
@@ -157,6 +171,54 @@ function Collection({
         return
       }
       throw e
+    }
+  }
+  async function downloadSelected() {
+    if (downloadController.current) return
+    const items = selected
+      .map((selectedId) => list?.items.find((item) => item.id === selectedId))
+      .filter((item): item is Item => !!item)
+    if (!items.length) return
+    const controller = new AbortController()
+    downloadController.current = controller
+    setBatchDownloading(true)
+    setBatchProgress('')
+    setShowDownloadHelp(false)
+    try {
+      const result = await runBatchDownload(
+        items,
+        download,
+        (url, fileName) => {
+          const anchor = document.createElement('a')
+          anchor.href = url
+          anchor.download = fileName
+          anchor.tabIndex = -1
+          anchor.setAttribute('aria-hidden', 'true')
+          anchor.style.position = 'fixed'
+          anchor.style.left = '-9999px'
+          anchor.style.width = '1px'
+          anchor.style.height = '1px'
+          document.body.appendChild(anchor)
+          anchor.click()
+          setTimeout(() => anchor.remove(), 1000)
+        },
+        {
+          intervalMs: 250,
+          signal: controller.signal,
+          onProgress: (completed, total) => setBatchProgress(`${completed}/${total}`),
+        },
+      )
+      if (controller.signal.aborted) return
+      const messages = [result.started ? `已发起 ${result.started} 个下载` : '没有可下载的文件']
+      if (result.skipped) messages.push(`跳过 ${result.skipped} 个无文件素材`)
+      if (result.failed) messages.push(`${result.failed} 个未能发起`)
+      if (result.started > 1) messages.push('如浏览器拦截，请允许本站多个下载')
+      setShowDownloadHelp(result.started > 1)
+      notice(messages.join('；'))
+    } finally {
+      if (downloadController.current === controller) downloadController.current = null
+      setBatchDownloading(false)
+      setBatchProgress('')
     }
   }
   const all = !!list?.items.length && list.items.every((v) => selected.includes(v.id))
@@ -339,6 +401,10 @@ function Collection({
                 批量修改
               </button>
             )}
+            <button type="button" disabled={batchDownloading} onClick={downloadSelected}>
+              <Download />
+              {batchDownloading ? `正在发起 ${batchProgress || '…'}` : '批量下载'}
+            </button>
             <button className="danger" onClick={() => ask([])}>
               <Trash2 />
               删除
@@ -353,6 +419,11 @@ function Collection({
               : '共 ' + (list?.total ?? 0) + ' 项'}
         </small>
       </div>
+      {showDownloadHelp && (
+        <p className="hint" role="status">
+          如果只下载了第一个文件，请点击浏览器地址栏的下载图标，允许本站自动下载多个文件后重试。
+        </p>
+      )}
       <div className="gallery">
         {list?.items.map((item) => (
           <article key={item.id} className={'tile' + (selected.includes(item.id) ? ' selected' : '')}>
@@ -381,6 +452,7 @@ function Collection({
                     <small>{episodes(item.applicableEpisodes)}</small>
                   )}
                 </div>
+                <small title={'由' + creator(item.createdBy) + '创建'}>由{creator(item.createdBy)}创建</small>
                 <strong title={item.name}>{item.name}</strong>
                 {resolution(item) && <small title="分辨率">{resolution(item)} 像素</small>}
                 <div className="labels">
@@ -505,7 +577,7 @@ function Collection({
             </label>
             <label>
               适用集数
-              <input name="applicableEpisodes" placeholder="1,2,3 或 -1" />
+              <EpisodeInput name="applicableEpisodes" placeholder="1,2,3 或 -1" />
             </label>
             <label>
               使用状态
@@ -536,10 +608,14 @@ export function Workspace({
   access,
   project,
   settings,
+  episode,
+  onClearEpisode,
 }: {
   access: Access
   project: Project
   settings: (v: 'edit' | 'permissions') => void
+  episode?: number
+  onClearEpisode?: () => void
 }) {
   const [tab, setTab] = useState<Tab>('materials'),
     [upload, show] = useState(false)
@@ -583,7 +659,15 @@ export function Workspace({
           </button>
         ))}
       </div>
-      <Collection key={tab} project={project} access={access} tab={tab} upload={() => show(true)} />
+      <Collection
+        key={`${tab}:${episode ?? 'all'}`}
+        project={project}
+        access={access}
+        tab={tab}
+        upload={() => show(true)}
+        episode={episode}
+        onClearEpisode={onClearEpisode}
+      />
       {upload && (
         <ImportDialog
           dramaId={project.id}

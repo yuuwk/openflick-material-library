@@ -29,7 +29,7 @@ tavily:
   baseUrl: https://api.tavily.com
   apiKey: ${TAVILY_API_KEY}
   searchDepth: advanced
-  maxResults: 15
+  maxResults: 20
   timeout: 60000
 vision:
   baseUrl: https://ark.cn-beijing.volces.com/api/v3
@@ -60,6 +60,11 @@ media:
   ffmpegPath: ffmpeg
   ffprobePath: ffprobe
   tempDirectory: ./runtime/temp
+platformResolver:
+  enabled: true
+  ytDlpPath: ${YT_DLP_PATH}
+  timeoutSeconds: 600
+  maxDurationSeconds: 3600
 upload:
   maxImageSizeMB: 50
   maxVideoSizeMB: 2048

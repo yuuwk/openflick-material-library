@@ -11,6 +11,8 @@ import {
   Plus,
   Search,
   ChartNoAxesColumn,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
 import { OpenFlickLogo } from '@/components/OpenFlickLogo'
 import { Button } from '@/components/ui/button'
@@ -71,6 +73,8 @@ export default function Home() {
   }, [tracking])
   const [tab, navigate] = useState<'workspace' | 'search' | 'jobs'>('workspace')
   const [dialog, setDialog] = useState<'create' | 'edit' | 'permissions' | 'usage'>()
+  const [selectedEpisode, setSelectedEpisode] = useState<number>()
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState(''),
     [projects, setProjects] = useState<Project[]>(),
     [error, setError] = useState('')
@@ -95,6 +99,7 @@ export default function Home() {
       live = false
     }
   }, [access, projectId, choose])
+  useEffect(() => setSelectedEpisode(undefined), [projectId])
   const project = projects?.find((v) => v.id === projectId)
   const close = () => setDialog(undefined)
   return (
@@ -191,17 +196,58 @@ export default function Home() {
                 ?.filter((p) => p.name.toLowerCase().includes(filter.toLowerCase().trim()))
                 .map((p) => {
                   const Icon = projectId === p.id ? FolderOpen : Folder
+                  const episodes = p.episodes ?? []
+                  const expanded = !!expandedProjects[p.id]
                   return (
-                    <button
-                      key={p.id}
-                      aria-pressed={p.id === projectId}
-                      onClick={() => choose(p.id)}
-                      title={p.name}
-                    >
-                      <Icon />
-                      <span>{p.name}</span>
-                      <small>{p._count.materials + p._count.entities}</small>
-                    </button>
+                    <div className="project-node" key={p.id}>
+                      <div className="project-row">
+                        <button
+                          className="project-select"
+                          aria-pressed={p.id === projectId}
+                          onClick={() => {
+                            setSelectedEpisode(undefined)
+                            choose(p.id)
+                          }}
+                          title={p.name}
+                        >
+                          <Icon />
+                          <span>{p.name}</span>
+                        </button>
+                        <small className="project-count">{p._count.materials + p._count.entities}</small>
+                        {!!episodes.length && (
+                          <button
+                            type="button"
+                            className="project-toggle"
+                            aria-label={(expanded ? '收起' : '展开') + p.name + '集数列表'}
+                            aria-expanded={expanded}
+                            title={expanded ? '收起列表' : '展开列表'}
+                            onClick={() =>
+                              setExpandedProjects((current) => ({ ...current, [p.id]: !current[p.id] }))
+                            }
+                          >
+                            {expanded ? <ChevronUp /> : <ChevronDown />}
+                          </button>
+                        )}
+                      </div>
+                      {expanded && !!episodes.length && (
+                        <div className="episode-list" role="group" aria-label={p.name + '集数列表'}>
+                          {episodes.map(({ episode, count }) => (
+                            <button
+                              key={episode}
+                              aria-pressed={p.id === projectId && selectedEpisode === episode}
+                              onClick={() => {
+                                choose(p.id)
+                                setSelectedEpisode(episode)
+                                navigate('workspace')
+                              }}
+                            >
+                              <span>第 {episode} 集</span>
+                              <small>{count}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )
                 })}
             </div>
@@ -209,7 +255,14 @@ export default function Home() {
           <main>
             {project ? (
               tab === 'workspace' ? (
-                <Workspace key={project.id} project={project} access={access} settings={setDialog} />
+                <Workspace
+                  key={project.id}
+                  project={project}
+                  access={access}
+                  settings={setDialog}
+                  episode={selectedEpisode}
+                  onClearEpisode={() => setSelectedEpisode(undefined)}
+                />
               ) : tab === 'search' ? (
                 <SearchPanel project={project} access={access} />
               ) : (

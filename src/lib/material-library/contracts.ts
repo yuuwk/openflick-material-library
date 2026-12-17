@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import {
+  DOCUMENT_EXTENSIONS,
+  IMAGE_EXTENSIONS,
+  VIDEO_EXTENSIONS,
+  isSafeArchiveEntryName,
+  isMediaFile,
+  isUploadableFile,
+} from './upload-rules'
+export { DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS }
 
 export const positiveId = z.preprocess(
   (value) => (typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value),
@@ -19,6 +28,16 @@ export const idsSchema = z
       .describe('同一项目中需要批量操作的 ID，最多 100 个'),
   })
   .strict()
+export const rightsSchema = z
+  .object({
+    license: z.string().max(255).optional(),
+    licenseUrl: z.string().max(2048).url().optional(),
+    artist: z.string().max(2000).optional(),
+    credit: z.string().max(3000).optional(),
+    attribution: z.string().max(3000).optional(),
+  })
+  .strict()
+export type MediaRights = z.infer<typeof rightsSchema>
 export const materialIdsSchema = z
   .string()
   .max(20000)
@@ -191,26 +210,82 @@ export function pageParams(params: URLSearchParams) {
   return { page, pageSize, skip: (page - 1) * pageSize }
 }
 
-export const IMAGE_EXTENSIONS = new Set(['.bmp', '.gif', '.jpeg', '.jpg', '.png', '.tif', '.tiff', '.webp'])
-export const VIDEO_EXTENSIONS = new Set(['.avi', '.m4v', '.mkv', '.mov', '.mp4', '.webm'])
-export const DOCUMENT_EXTENSIONS = new Set(['.pdf', '.txt', '.md', '.docx'])
+const importFields = {
+  name: nameSchema.optional(),
+  type: z
+    .enum(['character', 'scene', 'prop'])
+    .describe('资产类型，character 角色、scene 场景、prop 道具')
+    .optional(),
+  referenceUse: semanticSchema.shape.referenceUse.optional(),
+  applicableEpisodes: episodesSchema.nullable().optional(),
+  tags: strings.default([]).describe('用于筛选和检索的标签列表'),
+  remark: z.string().trim().max(10000).optional().describe('备注信息'),
+}
+export const archiveEntrySchema = z
+  .object({
+    path: z
+      .string()
+      .min(1)
+      .max(500)
+      .refine(isSafeArchiveEntryName, 'ZIP 相对路径不安全')
+      .refine(isUploadableFile, 'ZIP 包含不支持的文件格式'),
+    ...importFields,
+  })
+  .strict()
+export type ArchiveEntryOptions = z.infer<typeof archiveEntrySchema>
 export const importSchema = z
   .object({
     target: z.enum(['materials', 'entities']).describe('入库位置，materials 物料库、entities 资产库'),
-    name: nameSchema.optional(),
-    type: z
-      .enum(['character', 'scene', 'prop'])
-      .describe('资产类型，character 角色、scene 场景、prop 道具')
-      .optional(),
-    referenceUse: semanticSchema.shape.referenceUse.optional(),
-    applicableEpisodes: episodesSchema.nullable().optional(),
-    tags: strings.default([]).describe('用于筛选和检索的标签列表'),
+    ...importFields,
     materialIds: materialIdsSchema.default(''),
-    remark: z.string().trim().max(10000).optional().describe('备注信息'),
+    archiveEntries: z.array(archiveEntrySchema).min(1).max(500).optional(),
   })
   .strict()
-  .refine(
-    (x) => (x.target === 'materials' ? !x.materialIds && !x.type : !!x.type),
-    '请核对入库类型及关联物料',
-  )
+  .superRefine((input, ctx) => {
+    if (!input.archiveEntries) {
+      if (input.target === 'materials' ? !!input.materialIds || !!input.type : !input.type)
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: '请核对入库类型及关联物料' })
+      return
+    }
+    if (
+      input.name ||
+      input.type ||
+      input.referenceUse ||
+      input.applicableEpisodes ||
+      input.tags.length ||
+      input.remark ||
+      (input.target === 'materials' && input.materialIds)
+    ) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'ZIP 文件请使用逐项配置，公共字段仅保留资产关联' })
+    }
+    const paths = new Set<string>()
+    input.archiveEntries.forEach((entry, index) => {
+      const identity = entry.path.toLowerCase()
+      if (paths.has(identity))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['archiveEntries', index, 'path'],
+          message: 'ZIP 相对路径重复',
+        })
+      paths.add(identity)
+      if (input.target === 'entities' && !entry.type)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['archiveEntries', index, 'type'],
+          message: '请选择资产类型',
+        })
+      if (input.target === 'entities' && !isMediaFile(entry.path))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['archiveEntries', index, 'path'],
+          message: '资产 ZIP 仅支持图片和视频',
+        })
+      if (input.target === 'materials' && entry.type)
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['archiveEntries', index, 'type'],
+          message: '物料不能填写资产类型',
+        })
+    })
+  })
 export type ImportOptions = z.infer<typeof importSchema>

@@ -4,6 +4,7 @@ import { ArrowUpRight, Download, RefreshCw } from 'lucide-react'
 import { Button } from './ui/button'
 import {
   api,
+  creator,
   date,
   download,
   ErrorLine,
@@ -31,6 +32,7 @@ export function Detail({ item, close, refresh }: { item: Item; close: () => void
   const notice = useLibrary((s) => s.notice)
   const editable = !row?.processingStatus || row.processingStatus === 'completed'
   const title = target === 'entities' ? '资产详情' : '物料详情'
+  const rights = row?.technical?.rights
   const segments = ranges ?? row?.usableRanges ?? []
   return (
     <Modal wide title={title} close={close}>
@@ -86,7 +88,47 @@ export function Detail({ item, close, refresh }: { item: Item; close: () => void
                 </>
               )}
               <dt>来源</dt>
-              <dd>{row.searchKeyword ? 'Tavily · ' + row.searchKeyword : '本地上传'}</dd>
+              <dd>
+                {row.searchKeyword
+                  ? (row.sourceType === 'commons' ? 'Wikimedia Commons' : 'Tavily') +
+                    ' · ' +
+                    row.searchKeyword
+                  : '本地上传'}
+              </dd>
+              <dt>创建人</dt>
+              <dd>{creator(row.createdBy)}</dd>
+              {rights?.artist && (
+                <>
+                  <dt>作者</dt>
+                  <dd>{rights.artist}</dd>
+                </>
+              )}
+              {(rights?.license || rights?.licenseUrl) && (
+                <>
+                  <dt>许可</dt>
+                  <dd>
+                    {rights.licenseUrl ? (
+                      <a className="accent" href={rights.licenseUrl} target="_blank" rel="noreferrer">
+                        {rights.license || '查看许可'}
+                      </a>
+                    ) : (
+                      rights.license
+                    )}
+                  </dd>
+                </>
+              )}
+              {rights?.attribution && (
+                <>
+                  <dt>署名</dt>
+                  <dd>{rights.attribution}</dd>
+                </>
+              )}
+              {rights?.credit && (
+                <>
+                  <dt>版权信息</dt>
+                  <dd>{rights.credit}</dd>
+                </>
+              )}
               <dt>入库时间</dt>
               <dd>{date(row.createdAt)}</dd>
             </dl>

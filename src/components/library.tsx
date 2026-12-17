@@ -21,6 +21,7 @@ export type Project = {
   name: string
   remark: string | null
   _count: { materials: number; entities: number }
+  episodes?: { episode: number; count: number }[]
 }
 export type Page<T> = { items: T[]; page: number; totalPages: number; total: number }
 export type Tab = 'materials' | 'entities'
@@ -37,6 +38,8 @@ export const states: Record<string, string> = {
   queued: '排队中',
   running: '处理中',
   pending: '待处理',
+  resolving: '解析视频页面',
+  downloading: '下载视频',
   technical: '媒体检查',
   semantic: '内容盘点',
   vector: '生成向量',
@@ -61,6 +64,7 @@ export type Item = {
   tags: string[]
   status: number
   createdAt: string
+  createdBy: string | null
   type?: string
   referenceUse?: number | null
   remark: string | null
@@ -70,8 +74,21 @@ export type Item = {
   locations?: string[]
   expressiveMeaning?: string
   qualityIssues?: string[]
-  technical?: { width?: number; height?: number; durationSec?: number; sizeBytes?: number }
+  technical?: {
+    width?: number
+    height?: number
+    durationSec?: number
+    sizeBytes?: number
+    rights?: {
+      license?: string
+      licenseUrl?: string
+      artist?: string
+      credit?: string
+      attribution?: string
+    }
+  }
   usableRanges?: { startSec: number; endSec: number; description: string; quality?: string }[]
+  sourceType?: string
   sourceUrl?: string
   sourcePageUrl?: string
   searchKeyword?: string
@@ -85,6 +102,9 @@ export type Candidate = {
   url: string
   kind: 'image' | 'video' | 'link'
   sourcePageUrl?: string
+  acquisition?: 'direct' | 'commons' | 'platform'
+  provider?: 'tavily' | 'commons'
+  verification?: 'pending' | 'verified' | 'rejected'
 }
 export function date(value: string) {
   return new Date(value).toLocaleString('zh-CN', {
@@ -98,6 +118,9 @@ export function date(value: string) {
 export function resolution(item: Item) {
   const { width, height } = item.technical ?? {}
   return width && height ? width + ' × ' + height : ''
+}
+export function creator(value?: string | null) {
+  return value?.trim() || '未知用户'
 }
 export function episodes(v?: string | null) {
   return !v ? '未指定' : v === '-1' ? '全集' : '第 ' + v + ' 集'
@@ -138,6 +161,7 @@ export async function api<T>(path: string, method = 'GET', data?: unknown): Prom
   return result as T
 }
 type Store = {
+  searchKind: 'image' | 'video' | 'web'
   tracking: Record<string, number>
   watch: (id: string) => void
   projectId: string
@@ -148,6 +172,7 @@ type Store = {
   reload: () => void
 }
 export const useLibrary = create<Store>((set) => ({
+  searchKind: 'image',
   tracking: {},
   watch: (id) => set((s) => ({ tracking: { ...s.tracking, [id]: (s.tracking[id] ?? 0) + 1 } })),
   projectId: '',
@@ -270,9 +295,17 @@ export function ErrorLine({ error }: { error?: string }) {
     </p>
   ) : null
 }
-export function Submit({ busy, label }: { busy: boolean; label: string }) {
+export function Submit({
+  busy,
+  label,
+  disabled = false,
+}: {
+  busy: boolean
+  label: string
+  disabled?: boolean
+}) {
   return (
-    <Button disabled={busy} type="submit">
+    <Button disabled={busy || disabled} type="submit">
       {busy && <LoaderCircle className="spin" />}
       {label}
     </Button>

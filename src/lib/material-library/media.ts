@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import yauzl from 'yauzl'
 import { config } from '../config'
 import { DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from './contracts'
+import { isSafeArchiveEntryName } from './upload-rules'
 
 const exec = promisify(execFile)
 export interface Technical {
@@ -28,22 +29,7 @@ export interface Technical {
   audioSampleRate?: number
 }
 export function archivePath(root: string, name: string): string {
-  if (
-    !name ||
-    name.includes('\\') ||
-    /^[a-z]:/i.test(name) ||
-    name.startsWith('/') ||
-    name
-      .split('/')
-      .some(
-        (p) =>
-          p === '..' ||
-          p.includes(':') ||
-          /[. ]$/.test(p) ||
-          /^(?:con|lpt\d|prn|aux|com\d|nul)(\.|$)/i.test(p),
-      )
-  )
-    throw new Error('压缩包包含不安全路径')
+  if (!isSafeArchiveEntryName(name)) throw new Error('压缩包包含不安全路径')
   const target = resolve(root, name)
   if (!target.startsWith(`${resolve(root)}${sep}`)) throw new Error('压缩包路径越界')
   return target
@@ -67,6 +53,11 @@ export function mediaContentType(fileName: string): string {
         '.tiff': 'image/tiff',
         '.mov': 'video/quicktime',
         '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+        '.ogv': 'video/ogg',
+        '.ogg': 'video/ogg',
+        '.mkv': 'video/x-matroska',
+        '.avi': 'video/x-msvideo',
       } as Record<string, string>
     )[ext] ?? 'application/octet-stream'
   )
