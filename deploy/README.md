@@ -2,6 +2,8 @@
 
 ## 主站联动
 
+桌面端接入时先发布主站内部认证路由与中间件，再发布物料库，最后更新客户端。保留公网对内部认证路径的阻断，反向代理向物料库透传 Authorization。物料库在内网携带服务凭证和桌面 Bearer 或网页 Cookie 二者之一。显式提供 Authorization 时只校验桌面会话，失败不回退到 Cookie。网页写入仍检查 Origin。两种入口共用项目权限和业务处理函数。
+
 主站的 `src/app/api/internal/material-center/authenticate/route.ts` 使用现有网页 Cookie 验证用户，检查数据库中的最新账号状态和管理员身份。主站的 `app` 容器从 `.env.production` 读取运行参数。在主站增加一个服务端配置 `MATERIAL_CENTER_SERVICE_SECRET`，与新服务的 `OPENFLICK_SERVICE_SECRET` 使用同一份至少 32 字符的随机密钥。密钥从运行环境注入，不能加 `NEXT_PUBLIC_` 前缀。不要共享主站 JWT、数据库或 Redis。服务独立保存供应商凭据，经授权可在服务器内一次性复用现有平台凭据。
 
 物料服务在同域请求中提取主站的 `auth-token` Cookie，并仅向可信内网主站的 `GET /api/internal/material-center/authenticate` 发送该会话和服务凭证。该请求返回 `userId`、`username`、`isAdmin` 和可空的 `boundClientId`。只有管理员操作「数据权限」时才能通过同一接口的 `?directory=1` 获取 ID、用户名。认证失败或主站不可用时不会降级成匿名访问。服务不相信浏览器提交的身份、主站客户端 ID 或角色。

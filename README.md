@@ -67,4 +67,14 @@ npm run test:browser
 
 ## 范围
 
-本次新建独立服务和空库。原网页物料数据不迁移。桌面工作区绑定、Agent 查询、画布引用、客户端回传和客户端 API 均为 TODO。
+独立服务不迁移旧站数据。桌面端通过 `openflick_material_request` 访问同一组 `/material-library/api/*` 接口，使用当前登录的 Bearer 凭证。主站校验会话和绑定，物料服务按网页端规则检查项目权限。工作区与线上项目没有自动绑定。
+
+## Codex 与客户端共用的 Skill
+
+[物料库 Skill](skills/openflick-material-library/SKILL.md) 包含接口文档和 CLI。将整个 `skills/openflick-material-library` 目录交给 Codex 使用，保留其中的 `references` 和 `scripts`。客户端发布时将该目录同步到视频客户端仓库的 `agents/material/skills/openflick-material-library`。
+
+在 OpenFlick 视频客户端登录并打开目标工作区后，可在本仓库根目录运行以下命令。需要 Node.js 20 或更高版本，无需单独配置 MCP 或传递 Token。
+
+```sh
+node skills/openflick-material-library/scripts/openflick-material.mjs --workspace "<本地视频项目目录>" GET /dramas
+```

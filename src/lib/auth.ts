@@ -20,13 +20,22 @@ export function bound(user: User) {
 }
 async function authRequest(request: Request, directory = false) {
   const cfg = config.openflick
-  const cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)auth-token=([^;]+)/)?.[1]
-  if (!cookie) throw new ApiError('请先登录 OpenFlick', 401)
+  const authorization = request.headers.get('authorization')
+  const headers = new Headers()
+  if (authorization !== null) {
+    if (!/^Bearer \S{1,8192}$/.test(authorization)) throw new ApiError('客户端登录凭证无效', 401)
+    headers.set('authorization', authorization)
+  } else {
+    const cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)auth-token=([^;]+)/)?.[1]
+    if (!cookie) throw new ApiError('请先登录 OpenFlick', 401)
+    headers.set('cookie', 'auth-token=' + cookie)
+  }
   if (!cfg.internalBaseUrl || cfg.serviceSecret.length < 32) throw new ApiError('主站单点登录尚未配置', 503)
+  headers.set('x-material-service-secret', cfg.serviceSecret)
   const url = new URL(cfg.authPath, cfg.internalBaseUrl)
   if (directory) url.searchParams.set('directory', '1')
   const response = await fetch(url, {
-    headers: { 'x-material-service-secret': cfg.serviceSecret, cookie: 'auth-token=' + cookie },
+    headers,
     signal: AbortSignal.timeout(cfg.timeout),
     cache: 'no-store',
     redirect: 'error',
@@ -43,7 +52,8 @@ export function acceptsOrigin(
   return !!origin && !!baseUrl && (origin === new URL(baseUrl).origin || additionalOrigins.includes(origin))
 }
 export async function authenticate(request: Request): Promise<User> {
-  if (request.method !== 'GET') {
+  // 只有显式桌面凭证走 Bearer 分支。该分支从不转发浏览器 Cookie。
+  if (request.method !== 'GET' && !request.headers.has('authorization')) {
     const origin = request.headers.get('origin')
     if (!acceptsOrigin(origin, config.openflick)) throw new ApiError('请求来源与主站不一致', 403)
   }
