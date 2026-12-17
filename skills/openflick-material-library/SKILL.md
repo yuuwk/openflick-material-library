@@ -1,25 +1,26 @@
 ---
 name: openflick-material-library
-description: 用 OpenFlick 客户端内置工具或 Codex 的本地 CLI 操作线上物料库，查询项目、管理成员、检索和下载物料与角色场景道具资产、在线搜材、上传入库、修改关联、处理任务和查询用量。
+description: 通过 OpenFlick 客户端内置工具或 Codex 的现有 OpenFlick MCP 连接操作线上物料库，查询项目、管理成员、检索和下载物料与角色场景道具资产、在线搜材、上传入库、修改关联、处理任务和查询用量。
 ---
 
 # OpenFlick 线上物料库
 
 客户端使用 `mcp__material__openflick_material_request`，工具短名为 `openflick_material_request`。所有操作共用桌面登录账号。无需传域名、认证头或 Token。禁止读取配置、复制 Cookie 或通过 Bash 自行拼接带凭据的 HTTP 请求。
 
-## Codex 直接用 CLI
+## Codex 使用现有 OpenFlick MCP
 
-没有内置工具时，从本 Skill 目录运行附带的 `scripts/openflick-material.mjs`，也可以用它的绝对路径。从已登录的新版 OpenFlick 视频客户端中选择一个已打开的本地视频项目。必须明确 --workspace 对应的目录，不能用应用源码目录代替。此参数决定上传下载目录和客户端进程，线上项目仍用 dramaId 选择。
+在已登录的 OpenFlick 完整视频模式打开本地视频项目。查找该项目 MCP 连接中的 `openflick_material_request`，工具名可能带有 `mcp__服务名__` 前缀。已有画布连接时复用同一服务，升级客户端后重新连接即可。将本文及 references 中的 JSON 作为工具参数传入。
 
-```sh
-node scripts/openflick-material.mjs --workspace "<本地视频项目目录>" GET /access
-node scripts/openflick-material.mjs --workspace "<本地视频项目目录>" GET /dramas
-node scripts/openflick-material.mjs --workspace "<本地视频项目目录>" --stdin
+首次配置时用 Node.js 20 或更新版本，通过客户端自带的 `resources/canvas-mcp.mjs` 连接。macOS 应用包中的脚本位于 `Contents/Resources/canvas-mcp.mjs`。路径填绝对路径，Windows 可用正斜杠。
+
+```toml
+[mcp_servers.openflick_project]
+command = "node"
+args = ["<canvas-mcp.mjs 的绝对路径>", "--workspace", "<已打开的本地视频项目绝对路径>"]
+tool_timeout_sec = 3600
 ```
 
-需要 Node.js 20 或更新版本。无需配置 MCP、启动 Agent 或另行登录。最后一条命令从标准输入读取一条完整 JSON 请求后结束输入。所有文档示例都可以原样按这种方式传参，替换示意 ID 和文件名即可。也支持 `METHOD /path --query JSON --body JSON --upload 相对路径 --download 相对路径`，只传所需选项。带中文、引号、数组的请求优先走 UTF-8 标准输入，避免命令行转义错误。
-
-成功时标准输出为 JSON，退出码 0。失败时退出码非零，查输出中的 error 或 data.error。客户端会在本机弹出删除确认，等待用户操作。若无法连接，核对应用版本、登录状态和工作区。不要查看或转发临时连接文件。
+`--workspace` 决定使用哪个客户端进程和上传下载目录，线上项目仍按 dramaId 选择。连接失败时检查客户端版本、登录状态和项目目录。不要查看或转发临时连接文件。物料库删除操作仍需用户在客户端确认。
 
 ## 按需读取接口文档
 

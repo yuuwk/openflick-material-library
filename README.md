@@ -71,10 +71,6 @@ npm run test:browser
 
 ## Codex 与客户端共用的 Skill
 
-[物料库 Skill](skills/openflick-material-library/SKILL.md) 包含接口文档和 CLI。将整个 `skills/openflick-material-library` 目录交给 Codex 使用，保留其中的 `references` 和 `scripts`。客户端发布时将该目录同步到视频客户端仓库的 `agents/material/skills/openflick-material-library`。
+[物料库 Skill](skills/openflick-material-library/SKILL.md) 包含接口文档与请求示例。请保留整个目录及其 `references`，同步到视频客户端仓库的 `agents/material/skills/openflick-material-library`。
 
-在 OpenFlick 视频客户端登录并打开目标工作区后，可在本仓库根目录运行以下命令。需要 Node.js 20 或更高版本，无需单独配置 MCP 或传递 Token。
-
-```sh
-node skills/openflick-material-library/scripts/openflick-material.mjs --workspace "<本地视频项目目录>" GET /dramas
-```
+登录 OpenFlick 视频客户端并打开目标工作区后，Codex 复用该项目的画布 MCP 连接调用 `openflick_material_request`。先传入 `{"method":"GET","path":"/access"}` 检查权限，再查询 `/dramas`。登录凭证由客户端自动附加。首次配置见 Skill。
