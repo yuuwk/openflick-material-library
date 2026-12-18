@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
+import JSZip from 'jszip'
 import { existsSync, mkdirSync } from 'node:fs'
 import { fixture, base, sample, session, api, calls } from './fixture'
 
@@ -49,6 +50,54 @@ fixture(async (db, startWorker) => {
     await expect(page.getByText('项目权限已更新')).toBeVisible()
     assert.equal((await db.query('SELECT * FROM library_drama_permission')).rowCount, 2)
     const root = '/dramas/' + (await session('u1')('/dramas')).items[0].id
+    await button('上传物料').click()
+    const zip = new JSZip()
+    zip.file('素材/街景.png', sample('街景.png'))
+    zip.file('素材/人物.png', sample('人物.png'))
+    await page.locator('input[type=file]').setInputFiles({
+      name: '素材.zip',
+      mimeType: 'application/zip',
+      buffer: await zip.generateAsync({ type: 'nodebuffer' }),
+    })
+    const archiveTable = page.locator('.archive-table')
+    await expect(archiveTable.locator('tbody tr')).toHaveCount(2)
+    const zipName = page.getByLabel('素材/街景.png 物料名称')
+    const otherRemark = page.getByLabel('素材/人物.png 备注')
+    await zipName.click()
+    await otherRemark.click({ modifiers: ['Control'] })
+    await otherRemark.fill('同步内容')
+    await expect(zipName).toHaveValue('同步内容')
+    await button('清除选中（2）').click()
+    await archiveTable.getByRole('button', { name: '参考用途', exact: true }).click()
+    await page.getByLabel('素材/街景.png 参考用途').selectOption('2')
+    await expect(page.getByLabel('素材/人物.png 参考用途')).toHaveValue('2')
+    await archiveTable.getByRole('button', { name: '参考用途', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '上传物料' })).toHaveCSS('overflow-y', 'hidden')
+    await page.getByLabel('素材/街景.png 参考用途').click({ modifiers: ['Control'] })
+    await page.getByLabel('素材/人物.png 参考用途').click({ modifiers: ['Control'] })
+    await page.getByLabel('素材/街景.png 参考用途').selectOption('3')
+    await expect(page.getByLabel('素材/人物.png 参考用途')).toHaveValue('3')
+    await page.getByLabel('素材/街景.png 适用集数').click({ modifiers: ['Control'] })
+    await page.getByLabel('素材/人物.png 适用集数').click({ modifiers: ['Control'] })
+    await expect(page.getByRole('dialog', { name: '选择适用集数' })).toHaveCount(0)
+    await page.getByLabel('素材/街景.png 适用集数').click()
+    await button('第1集').click()
+    await page.keyboard.press('Escape')
+    await expect(archiveTable.locator('input[name="archive-1-episodes"]')).toHaveValue('1')
+    await button('清除选中（4）').click()
+    await page.getByLabel('素材/街景.png 适用集数').click()
+    await button('清空').click()
+    await page.keyboard.press('Escape')
+    await page.getByLabel('素材/街景.png 物料名称').fill('街景')
+    await page.getByLabel('素材/街景.png 参考用途').selectOption('2')
+    await page.getByLabel('素材/街景.png 适用集数').click()
+    await button('第2集').click()
+    await page.keyboard.press('Escape')
+    await page.getByLabel('素材/街景.png 标签').fill('上海,街景')
+    await page.getByLabel('素材/街景.png 备注').fill('外景')
+    await expect(archiveTable.locator('input[name="archive-0-episodes"]')).toHaveValue('2')
+    await expect(page.getByLabel('素材/人物.png 物料名称')).toHaveValue('')
+    await button('取消').click()
     await button('上传物料').click()
     await page
       .locator('input[type=file]')

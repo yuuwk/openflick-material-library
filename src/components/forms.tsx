@@ -358,6 +358,8 @@ export function ImportDialog({
   return (
     <Modal
       title={selection ? '加入' + label + '库' : '上传' + label}
+      wide={hasZip}
+      className={archive ? 'archive-modal' : undefined}
       close={() => {
         if (!busy) close()
       }}
@@ -454,7 +456,6 @@ export function ImportDialog({
             ref={archiveRef}
             entries={archive.entries}
             target={target}
-            dramaId={dramaId}
             formRef={formRef}
           />
         )}

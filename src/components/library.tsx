@@ -269,11 +269,13 @@ export function Modal({
   close,
   children,
   wide = false,
+  className,
 }: {
   title: string
   close: () => void
   children: ReactNode
   wide?: boolean
+  className?: string
 }) {
   return (
     <Dialog.Root
@@ -284,7 +286,7 @@ export function Modal({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="shade" />
-        <Dialog.Content aria-describedby={undefined} className={'modal' + (wide ? ' wide' : '')}>
+        <Dialog.Content aria-describedby={undefined} className={['modal', wide && 'wide', className].filter(Boolean).join(' ')}>
           <header>
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close aria-label="关闭">

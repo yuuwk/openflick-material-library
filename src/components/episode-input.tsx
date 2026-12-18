@@ -12,10 +12,28 @@ export function toggleEpisode(selected: number[], episode: number) {
 
 const title = (n: number) => (n === -1 ? '全集' : '第' + n + '集')
 
-export function EpisodeInput({ defaultValue = '' }: { defaultValue?: string }) {
+export function EpisodeInput({
+  defaultValue = '',
+  name = 'applicableEpisodes',
+  compact = false,
+  label = '适用集数',
+  value,
+  onValueChange,
+  batchSelected,
+  onCtrlSelect,
+}: {
+  defaultValue?: string
+  name?: string
+  compact?: boolean
+  label?: string
+  value?: string
+  onValueChange?: (value: string) => void
+  batchSelected?: boolean
+  onCtrlSelect?: () => void
+}) {
   const project = useContext(EpisodeProject)
   const total = project?.episodeCount
-  const [selected, setSelected] = useState(() =>
+  const [localSelected, setLocalSelected] = useState(() =>
     defaultValue
       ? defaultValue
           .split(',')
@@ -23,6 +41,11 @@ export function EpisodeInput({ defaultValue = '' }: { defaultValue?: string }) {
           .sort((a, b) => a - b)
       : [],
   )
+  const selected = value === undefined ? localSelected : value ? value.split(',').map(Number) : []
+  function setSelected(next: number[]) {
+    if (onValueChange) onValueChange(next.join(','))
+    else setLocalSelected(next)
+  }
   const [draft, setDraft] = useState('')
   const strip = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -42,7 +65,7 @@ export function EpisodeInput({ defaultValue = '' }: { defaultValue?: string }) {
     return () => element.removeEventListener('wheel', scroll)
   }, [])
   function toggle(n: number) {
-    setSelected((prev) => toggleEpisode(prev, n))
+    setSelected(toggleEpisode(selected, n))
   }
   function add() {
     const n = Number(draft)
@@ -64,11 +87,20 @@ export function EpisodeInput({ defaultValue = '' }: { defaultValue?: string }) {
     )
   }
   return (
-    <div className="field episode-field">
-      <span>适用集数</span>
-      <input type="hidden" name="applicableEpisodes" value={selected.join(',')} />
+    <div className={'field episode-field' + (compact ? ' episode-compact' : '')}>
+      {!compact && <span>{label}</span>}
+      <input type="hidden" name={name} value={selected.join(',')} />
       <Popover.Root>
-        <Popover.Anchor className="tagbox episode-box">
+        <Popover.Anchor
+          className="tagbox episode-box"
+          data-batch-selected={batchSelected || undefined}
+          onClickCapture={(event) => {
+            if (!onCtrlSelect || !event.ctrlKey || event.button !== 0) return
+            event.preventDefault()
+            event.stopPropagation()
+            onCtrlSelect()
+          }}
+        >
           <div
             className="episode-strip"
             ref={strip}
@@ -78,14 +110,14 @@ export function EpisodeInput({ defaultValue = '' }: { defaultValue?: string }) {
           >
             {selected.map(chip)}
           </div>
-          <Popover.Trigger className="episode-trigger" aria-label="适用集数">
+          <Popover.Trigger className="episode-trigger" aria-label={label}>
             {!selected.length && '选择集数'}
             <ChevronDown size={16} />
           </Popover.Trigger>
         </Popover.Anchor>
         <Popover.Portal>
           <Popover.Content
-            className="episode-menu"
+            className={'episode-menu' + (compact ? ' episode-compact-menu' : '')}
             sideOffset={5}
             collisionPadding={10}
             aria-label="选择适用集数"
