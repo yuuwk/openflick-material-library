@@ -14,10 +14,11 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react'
+import { EpisodeProject } from '@/components/episode-input'
 import { OpenFlickLogo } from '@/components/OpenFlickLogo'
 import { Button } from '@/components/ui/button'
 import { Workspace } from '@/components/collection'
-import { ProjectEditor, Permissions } from '@/components/projects'
+import { ProjectEditor, Permissions, ProjectEpisodeRow } from '@/components/projects'
 import { SearchPanel } from '@/components/search'
 import { Jobs, Usage } from '@/components/jobs'
 import {
@@ -73,7 +74,8 @@ export default function Home() {
   }, [tracking])
   const [tab, navigate] = useState<'workspace' | 'search' | 'jobs'>('workspace')
   const [dialog, setDialog] = useState<'create' | 'edit' | 'permissions' | 'usage'>()
-  const [selectedEpisode, setSelectedEpisode] = useState<number>()
+  const [selection, setSelection] = useState<{ id: string; episode: number }>()
+  const selectedEpisode = selection?.id === projectId ? selection?.episode : undefined
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({})
   const [filter, setFilter] = useState(''),
     [projects, setProjects] = useState<Project[]>(),
@@ -99,7 +101,6 @@ export default function Home() {
       live = false
     }
   }, [access, projectId, choose])
-  useEffect(() => setSelectedEpisode(undefined), [projectId])
   const project = projects?.find((v) => v.id === projectId)
   const close = () => setDialog(undefined)
   return (
@@ -203,9 +204,9 @@ export default function Home() {
                       <div className="project-row">
                         <button
                           className="project-select"
-                          aria-pressed={p.id === projectId}
+                          aria-pressed={p.id === projectId && selectedEpisode === undefined}
                           onClick={() => {
-                            setSelectedEpisode(undefined)
+                            setSelection(undefined)
                             choose(p.id)
                           }}
                           title={p.name}
@@ -232,18 +233,26 @@ export default function Home() {
                       {expanded && !!episodes.length && (
                         <div className="episode-list" role="group" aria-label={p.name + '集数列表'}>
                           {episodes.map(({ episode, count }) => (
-                            <button
+                            <ProjectEpisodeRow
                               key={episode}
-                              aria-pressed={p.id === projectId && selectedEpisode === episode}
-                              onClick={() => {
+                              project={p}
+                              episode={episode}
+                              count={count}
+                              active={p.id === projectId && selectedEpisode === episode}
+                              editable={access.isAdmin && episode <= (p.episodeCount ?? 0)}
+                              select={() => {
                                 choose(p.id)
-                                setSelectedEpisode(episode)
+                                setSelection({ id: p.id, episode })
                                 navigate('workspace')
                               }}
-                            >
-                              <span>第 {episode} 集</span>
-                              <small>{count}</small>
-                            </button>
+                              onSaved={(episodeNames) =>
+                                setProjects((current) =>
+                                  current?.map((item) =>
+                                    item.id === p.id ? { ...item, episodeNames } : item,
+                                  ),
+                                )
+                              }
+                            />
                           ))}
                         </div>
                       )}
@@ -253,33 +262,35 @@ export default function Home() {
             </div>
           </aside>
           <main>
-            {project ? (
-              tab === 'workspace' ? (
-                <Workspace
-                  key={project.id}
-                  project={project}
-                  access={access}
-                  settings={setDialog}
-                  episode={selectedEpisode}
-                  onClearEpisode={() => setSelectedEpisode(undefined)}
-                />
-              ) : tab === 'search' ? (
-                <SearchPanel project={project} access={access} />
+            <EpisodeProject.Provider value={project}>
+              {project ? (
+                tab === 'workspace' ? (
+                  <Workspace
+                    key={project.id}
+                    project={project}
+                    access={access}
+                    settings={setDialog}
+                    episode={selectedEpisode}
+                    onClearEpisode={() => setSelection(undefined)}
+                  />
+                ) : tab === 'search' ? (
+                  <SearchPanel project={project} access={access} />
+                ) : (
+                  <Jobs key={project.id} project={project} />
+                )
+              ) : projects?.length === 0 ? (
+                <Empty title="建立第一个项目" hint="每个项目都有独立的物料库、资产库和访问权限。">
+                  {access.isAdmin && (
+                    <Button onClick={() => setDialog('create')}>
+                      <Plus />
+                      创建项目
+                    </Button>
+                  )}
+                </Empty>
               ) : (
-                <Jobs key={project.id} project={project} />
-              )
-            ) : projects?.length === 0 ? (
-              <Empty title="建立第一个项目" hint="每个项目都有独立的物料库、资产库和访问权限。">
-                {access.isAdmin && (
-                  <Button onClick={() => setDialog('create')}>
-                    <Plus />
-                    创建项目
-                  </Button>
-                )}
-              </Empty>
-            ) : (
-              <p className="muted">正在加载项目…</p>
-            )}
+                <p className="muted">正在加载项目…</p>
+              )}
+            </EpisodeProject.Provider>
           </main>
         </div>
       )}

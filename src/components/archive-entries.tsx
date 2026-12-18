@@ -18,7 +18,7 @@ export function archiveEntryValues(
     name: draft?.name,
     type: (draft?.type ?? (target === 'entities' ? 'character' : undefined)) as ArchiveEntryOptions['type'],
     referenceUse: draft?.referenceUse,
-    applicableEpisodes: draft?.applicableEpisodes ?? (target === 'entities' ? '-1' : null),
+    applicableEpisodes: draft ? draft.applicableEpisodes : target === 'entities' ? '-1' : null,
     tags: draft?.tags ?? [],
     remark: draft?.remark ?? undefined,
   }

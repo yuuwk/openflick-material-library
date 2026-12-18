@@ -8,7 +8,15 @@ import {
   bulkPatchSchema,
   searchSchema,
 } from '../material-library/contracts'
-import { projects, projectSettings, project, projectMembers, deleteConfirmation } from '../projects'
+import {
+  projects,
+  projectSettings,
+  project,
+  projectMembers,
+  deleteConfirmation,
+  renameEpisode,
+  episodeRename,
+} from '../projects'
 import { resources, entityPatch, removeInput, processInput } from '../material-library/service'
 import { enqueue, listJobs, controlJob, jobStatus, historyImport } from '../material-library/jobs'
 import { tags, queryMaterials, materialFilters, entityFilters } from '../material-library/list'
@@ -98,6 +106,19 @@ const routes = {
     description: '仅管理员可修改。修改备注也需提交当前名称，改名与现有项目重名时返回 409。',
     example: { name: '上海街景', remark: '补充夜景参考' },
   }),
+  renameEpisode: route(
+    'patch',
+    projectPath + '/episode-name',
+    '项目与权限',
+    '修改单集名称',
+    (r, u, p) => renameEpisode(r, u, BigInt(p[1])),
+    out.project,
+    {
+      body: episodeRename,
+      description: '仅管理员可修改预设范围内的单集名称，空字符串移除该集名称。',
+      example: { episode: 1, name: '重逢' },
+    },
+  ),
   deleteProject: route(
     'delete',
     projectPath,

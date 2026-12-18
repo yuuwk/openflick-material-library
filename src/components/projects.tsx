@@ -1,8 +1,105 @@
 'use client'
 import { useState } from 'react'
-import { Search, Check, Trash2 } from 'lucide-react'
+import { Search, Check, Trash2, ChevronDown, Pencil } from 'lucide-react'
+import { Popover } from 'radix-ui'
+import { EpisodeGrid } from './episode-input'
 import { Button } from './ui/button'
 import { Modal, ErrorLine, Submit, useData, useLibrary, useTask, api, route, type Project } from './library'
+
+export function ProjectEpisodeRow({
+  project,
+  episode,
+  count,
+  active,
+  editable,
+  select,
+  onSaved,
+}: {
+  project: Project
+  episode: number
+  count: number
+  active: boolean
+  editable: boolean
+  select: () => void
+  onSaved: (names: Project['episodeNames']) => void
+}) {
+  const name = project.episodeNames?.[episode] ?? ''
+  const label = '第 ' + episode + ' 集'
+  const [draft, setDraft] = useState<string>()
+  const { busy, error, clear, run } = useTask()
+  return (
+    <div className="episode-row">
+      {editable && draft !== undefined ? (
+        <form
+          className="episode-edit-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (draft.trim() === name) return setDraft(undefined)
+            void run(async () => {
+              const saved = await api<Project>(route(project.id) + '/episode-name', 'PATCH', {
+                episode,
+                name: draft,
+              })
+              onSaved(saved.episodeNames)
+              setDraft(undefined)
+            })
+          }}
+        >
+          <button
+            type="submit"
+            className="episode-edit-action"
+            disabled={busy}
+            aria-label={'保存' + label + '名称'}
+            title="保存"
+          >
+            <Check />
+          </button>
+          <span>{label} ·</span>
+          <input
+            autoFocus
+            aria-label={label + '名称'}
+            maxLength={80}
+            placeholder="输入名称"
+            readOnly={busy}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !busy) {
+                setDraft(undefined)
+                clear()
+              }
+            }}
+          />
+          <small>{count}</small>
+        </form>
+      ) : (
+        <>
+          <button type="button" className="episode-select" aria-pressed={active} onClick={select}>
+            <span className="episode-label">{label}</span>
+            {name && (
+              <span className="episode-name" title={name}>
+                · {name}
+              </span>
+            )}
+            <small>{count}</small>
+          </button>
+          {editable && (
+            <button
+              type="button"
+              className="episode-edit-action episode-edit-toggle"
+              aria-label={`编辑第${episode}集名称`}
+              title="编辑集名"
+              onClick={() => setDraft(name)}
+            >
+              <Pencil />
+            </button>
+          )}
+        </>
+      )}
+      {editable && draft !== undefined && <ErrorLine error={error} />}
+    </div>
+  )
+}
 
 export function ProjectEditor({
   project,
@@ -17,6 +114,20 @@ export function ProjectEditor({
   const [deleting, setDeleting] = useState<Project>()
   const [confirmation, setConfirmation] = useState('')
   const { choose, reload, notice } = useLibrary()
+  const [episodeCount, setEpisodeCount] = useState(project?.episodeCount ?? null)
+  const [episodeDraft, setEpisodeDraft] = useState(String(episodeCount ?? ''))
+  const [episode, setEpisode] = useState(1)
+  const [namingOpen, setNamingOpen] = useState(false)
+  const [episodeNames, setEpisodeNames] = useState(project?.episodeNames ?? {})
+  const canName = episodeCount !== null && episodeDraft === String(episodeCount)
+  function confirmEpisodeCount() {
+    const next = /^\d{1,3}$/.test(episodeDraft) ? Number(episodeDraft) : 0
+    if (next >= 1 && next <= 500) {
+      setEpisodeCount(next)
+      setEpisodeDraft(String(next))
+      setEpisode((current) => Math.min(current, next))
+    } else setEpisodeDraft(String(episodeCount ?? ''))
+  }
   if (deleting) {
     const cancel = () => {
       if (!busy) {
@@ -81,7 +192,15 @@ export function ProjectEditor({
             const saved = await api<Project>(
               project ? route(project.id) : '/dramas',
               project ? 'PATCH' : 'POST',
-              data,
+              {
+                ...data,
+                episodeCount,
+                episodeNames: Object.fromEntries(
+                  Object.entries(episodeNames).filter(
+                    ([number, name]) => Number(number) <= (episodeCount ?? 0) && name.trim(),
+                  ),
+                ),
+              },
             )
             choose(saved.id)
             reload()
@@ -90,16 +209,75 @@ export function ProjectEditor({
           })
         }}
       >
-        <label>
-          项目名称
+        <div className="columns">
+          <label>
+            项目名称
+            <input
+              name="name"
+              placeholder="例如 民国系列"
+              maxLength={255}
+              required
+              defaultValue={project?.name}
+            />
+          </label>
+          <label>
+            项目集数
+            <input
+              inputMode="numeric"
+              value={episodeDraft}
+              onChange={(e) => setEpisodeDraft(e.target.value)}
+              onBlur={confirmEpisodeCount}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault()
+              }}
+              placeholder="输入数字为项目预设集数，如：“1”"
+            />
+          </label>
+        </div>
+        <fieldset className="columns episode-naming" disabled={!canName}>
+          <div className="episode-naming-picker">
+            <label htmlFor="project-episode-picker">集数命名</label>
+            <Popover.Root open={namingOpen} onOpenChange={setNamingOpen}>
+              <Popover.Trigger
+                id="project-episode-picker"
+                className="episode-name-trigger"
+                aria-label="选择命名集数"
+              >
+                {canName ? '第 ' + episode + ' 集' : '选择集数'}
+                <ChevronDown size={16} />
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  className="episode-menu episode-name-menu"
+                  sideOffset={5}
+                  collisionPadding={10}
+                  aria-label="选择命名集数"
+                >
+                  <EpisodeGrid
+                    total={episodeCount}
+                    selected={[episode]}
+                    episodeNames={episodeNames}
+                    choose={(value) => {
+                      setEpisode(value)
+                      setNamingOpen(false)
+                    }}
+                  />
+                  <p className="episode-name-legend">
+                    <span aria-hidden="true" />
+                    绿色集数代表已命名
+                  </p>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
           <input
-            name="name"
-            placeholder="例如 民国系列"
-            maxLength={255}
-            required
-            defaultValue={project?.name}
+            aria-label="分集名称"
+            placeholder="输入分集名称（选填）"
+            maxLength={80}
+            value={canName ? (episodeNames[episode] ?? '') : ''}
+            onChange={(e) => setEpisodeNames({ ...episodeNames, [episode]: e.target.value })}
           />
-        </label>
+        </fieldset>
         <label>
           项目说明
           <textarea name="remark" defaultValue={project?.remark || ''} rows={3} placeholder="选填" />

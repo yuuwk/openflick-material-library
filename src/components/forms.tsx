@@ -258,15 +258,7 @@ export function Fields({
             </select>
           </label>
         )}
-        <label>
-          适用集数
-          <EpisodeInput
-            name="applicableEpisodes"
-            defaultValue={row ? (row.applicableEpisodes ?? '') : entity ? '-1' : ''}
-            placeholder="1,2,3 或 -1 表示全集"
-            required={entity}
-          />
-        </label>
+        <EpisodeInput defaultValue={row ? (row.applicableEpisodes ?? '') : entity ? '-1' : ''} />
       </div>
       <Tags dramaId={dramaId} initial={row?.tags} />
       {entity && !archiveEntry && <Associations dramaId={dramaId} initial={row?.materials} />}
@@ -299,7 +291,7 @@ export function fields(form: HTMLFormElement, target: Tab) {
     ...(target === 'entities'
       ? { type: read('type'), materialIds: read('materialIds') }
       : { referenceUse: Number(read('referenceUse')) || null }),
-    applicableEpisodes: read('applicableEpisodes').replaceAll('，', ',') || null,
+    applicableEpisodes: read('applicableEpisodes') || null,
     tags: JSON.parse(read('tags')) as string[],
     remark: read('remark'),
   }

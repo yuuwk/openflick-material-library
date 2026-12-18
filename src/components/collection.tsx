@@ -47,6 +47,7 @@ import { ImportDialog } from './forms'
 import { runBatchDownload } from './batch-download'
 import { EpisodeInput } from './episode-input'
 import { Detail } from './detail'
+const pageSize = 20
 const filters = {
   kind: '',
   type: '',
@@ -96,14 +97,29 @@ function Collection({
   const [result, setResult] = useState<Page<Item>>()
   const { error, busy, run, clear } = useTask()
   const semantic = query.mode !== 'keyword' && !!query.keyword
-  const params = new URLSearchParams({ page: String(page), pageSize: '24' })
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   for (const [key, val] of Object.entries(query)) if (val && key !== 'mode') params.set(key, val)
   const {
     data,
     error: loadError,
     loading,
   } = useData<Page<Item>>(semantic ? '' : base + '?' + params, revision)
-  const list = semantic ? result : data
+  const list = semantic
+    ? result && {
+        ...result,
+        items: result.items.slice((page - 1) * pageSize, page * pageSize),
+        page,
+        totalPages: Math.ceil(result.total / pageSize),
+      }
+    : data?.page === page
+      ? data
+      : undefined
+  useEffect(() => {
+    if (list && page > Math.max(1, list.totalPages)) {
+      go(Math.max(1, list.totalPages))
+      select([])
+    }
+  }, [page, list?.totalPages])
   useEffect(() => {
     if (!data?.items.some((i) => i.processingStatus === 'pending' || i.processingStatus === 'vector')) return
     const timer = setTimeout(reload, 4000)
@@ -449,7 +465,9 @@ function Collection({
                       {states[item.processingStatus]}
                     </small>
                   ) : (
-                    <small>{episodes(item.applicableEpisodes)}</small>
+                    <small title={episodes(item.applicableEpisodes)}>
+                      {episodes(item.applicableEpisodes, 3)}
+                    </small>
                   )}
                 </div>
                 <small title={'由' + creator(item.createdBy) + '创建'}>由{creator(item.createdBy)}创建</small>
@@ -513,12 +531,14 @@ function Collection({
           </Button>
         </Empty>
       )}
-      {list && (
+      {list && list.total > 0 && (
         <Pager
           {...list}
+          pageSize={pageSize}
           go={(p) => {
             go(p)
             select([])
+            window.scrollTo({ top: 0 })
           }}
         />
       )}
@@ -575,10 +595,7 @@ function Collection({
                 ))}
               </select>
             </label>
-            <label>
-              适用集数
-              <EpisodeInput name="applicableEpisodes" placeholder="1,2,3 或 -1" />
-            </label>
+            <EpisodeInput />
             <label>
               使用状态
               <select name="status">

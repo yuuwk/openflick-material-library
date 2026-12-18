@@ -142,7 +142,7 @@ export const entitySchema = z
     type: z.enum(['character', 'scene', 'prop']).describe('资产类型，character 角色、scene 场景、prop 道具'),
     materialIds: materialIdsSchema.default(''),
     tags: strings.default([]).describe('用于筛选和检索的标签列表'),
-    applicableEpisodes: episodesSchema.default('-1'),
+    applicableEpisodes: episodesSchema.nullable().default('-1'),
     status: z.number().int().min(0).max(1).default(0).describe('启用状态，0 启用、1 停用'),
     remark: z.string().max(10000).nullable().optional().describe('备注信息'),
   })

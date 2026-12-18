@@ -21,6 +21,8 @@ export type Project = {
   name: string
   remark: string | null
   _count: { materials: number; entities: number }
+  episodeCount: number | null
+  episodeNames: Record<string, string>
   episodes?: { episode: number; count: number }[]
 }
 export type Page<T> = { items: T[]; page: number; totalPages: number; total: number }
@@ -122,8 +124,15 @@ export function resolution(item: Item) {
 export function creator(value?: string | null) {
   return value?.trim() || '未知用户'
 }
-export function episodes(v?: string | null) {
-  return !v ? '未指定' : v === '-1' ? '全集' : '第 ' + v + ' 集'
+export function episodes(value?: string | null, limit = Infinity) {
+  if (!value) return '未指定'
+  if (value === '-1') return '全集'
+  const numbers = value
+    .split(',')
+    .map(Number)
+    .sort((a, b) => a - b)
+  const visible = numbers.slice(0, limit).join(',')
+  return `第 ${visible}${numbers.length > limit ? '…' : ''} 集`
 }
 export function route(id: string) {
   return '/dramas/' + id
@@ -315,22 +324,77 @@ export function Pager({
   page,
   totalPages,
   go,
+  pageSize,
+  total,
 }: {
   page: number
   totalPages: number
   go: (n: number) => void
+  pageSize?: number
+  total?: number
 }) {
-  return totalPages > 1 ? (
-    <div className="pager">
-      <button aria-label="上一页" disabled={page <= 1} onClick={() => go(page - 1)}>
-        <ChevronLeft />
-      </button>
-      {page} / {totalPages}
-      <button aria-label="下一页" disabled={page >= totalPages} onClick={() => go(page + 1)}>
-        <ChevronRight />
-      </button>
+  const detailed = pageSize !== undefined && total !== undefined
+  if (!detailed && totalPages <= 1) return null
+  const start = Math.max(1, Math.min(page - 2, totalPages - 4))
+  return (
+    <div className={detailed ? 'pager collection-pager' : 'pager'} role="group" aria-label="分页">
+      {detailed && (
+        <span>
+          第 {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} 项，共 {total} 项
+        </span>
+      )}
+      <div className="row">
+        <button type="button" aria-label="上一页" disabled={page <= 1} onClick={() => go(page - 1)}>
+          <ChevronLeft />
+        </button>
+        {detailed
+          ? Array.from({ length: Math.min(totalPages, 5) }, (_, i) => start + i).map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-label={'第' + n + '页'}
+                aria-current={page === n ? 'page' : undefined}
+                onClick={() => {
+                  if (n !== page) go(n)
+                }}
+              >
+                {n}
+              </button>
+            ))
+          : page + ' / ' + totalPages}
+        <button type="button" aria-label="下一页" disabled={page >= totalPages} onClick={() => go(page + 1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      {detailed && (
+        <span>
+          每页 {pageSize} 项 · 共 {totalPages} 页
+        </span>
+      )}
+      {detailed && totalPages > 5 && (
+        <form
+          key={page}
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const target = Number(new FormData(e.currentTarget).get('page'))
+            if (target !== page && target >= 1 && target <= totalPages) go(target)
+          }}
+        >
+          <input
+            aria-label="跳转页码"
+            name="page"
+            type="number"
+            min={1}
+            max={totalPages}
+            required
+            defaultValue={page}
+          />
+          <button type="submit">跳转</button>
+        </form>
+      )}
     </div>
-  ) : null
+  )
 }
 export function Media({ item, full = false }: { item: Item; full?: boolean }) {
   const [broken, setBroken] = useState(false)

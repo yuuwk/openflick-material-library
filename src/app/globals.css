@@ -216,6 +216,22 @@ aside {
   padding: 35px 24px 40px 0;
   border-right: 1px solid var(--rule);
 }
+@media (min-width: 791px) {
+  .layout > aside {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  aside .projects {
+    flex: 1 1 0px;
+    height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    align-content: start;
+    scrollbar-width: thin;
+    scrollbar-color: #d2c7bf transparent;
+  }
+}
 aside h2 {
   font-size: 15px;
 }
@@ -294,6 +310,8 @@ input[type='checkbox'] {
   max-width: 115px;
 }
 aside .searchbox {
+  flex: none;
+  min-width: 0;
   margin: 19px 0 15px;
   background: #f4f1ed;
   border-color: transparent;
@@ -386,11 +404,57 @@ summary strong,
   display: grid;
   gap: 5px;
 }
-.projects .episode-list button {
+.episode-row {
+  position: relative;
+  min-width: 0;
+}
+.projects .episode-select,
+.episode-edit-form {
+  width: 100%;
   padding: 7px 13px 7px 38px;
   font-size: 13px;
+  gap: 4px;
+}
+.episode-select :is(.episode-label, small) {
+  flex: none;
+}
+.projects .episode-edit-action {
+  position: absolute;
+  inset: 0 auto auto 6px;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 30px;
+  padding: 0;
+}
+.episode-edit-action svg {
+  width: 14px;
+  height: 14px;
+}
+.episode-edit-toggle {
+  opacity: 0;
+}
+.episode-row:hover .episode-edit-toggle,
+.episode-edit-toggle:focus-visible {
+  opacity: 1;
+}
+.episode-edit-form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  white-space: nowrap;
+}
+.episode-edit-form input {
+  padding: 2px 5px;
+}
+.episode-edit-form small {
+  color: var(--muted);
+  font-size: 12px;
 }
 @media (hover: none) {
+  .episode-edit-toggle {
+    opacity: 1;
+  }
   .projects .project-toggle {
     opacity: 1;
     pointer-events: auto;
@@ -699,6 +763,39 @@ label.check {
   border: 1px solid var(--rule);
   padding: 6px;
   border-radius: 6px;
+}
+.collection-pager {
+  margin: 26px 0 0;
+  border-top: 1px solid var(--rule);
+  padding-top: 20px;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.collection-pager .row {
+  gap: 5px;
+}
+.collection-pager button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 7px;
+}
+.collection-pager button:enabled:hover {
+  background: var(--wash);
+}
+.collection-pager button[aria-current='page'],
+.collection-pager button[aria-current='page']:hover {
+  background: #ad4124;
+  border-color: #ad4124;
+  color: white;
+}
+.collection-pager input[type='number'][name='page'] {
+  width: 65px;
+  height: 32px;
+  padding: 4px 6px;
 }
 .shade {
   position: fixed;
@@ -1102,6 +1199,7 @@ summary .state {
     margin-block: 9px;
   }
   .projects {
+    max-height: 35dvh;
     display: flex;
     overflow: auto;
   }
@@ -1207,4 +1305,181 @@ summary .state {
   .tabs {
     gap: 15px;
   }
+}
+.episode-field {
+  position: relative;
+  align-content: start;
+}
+.tagbox.episode-box {
+  min-height: 40px;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding-inline: 6px;
+}
+.episode-box .episode-chip {
+  min-width: 0;
+  gap: 2px;
+  padding-inline: 4px;
+}
+.episode-strip {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #bd9a89 transparent;
+}
+.episode-strip:empty {
+  display: none;
+}
+.episode-strip .episode-chip {
+  flex: none;
+  white-space: nowrap;
+}
+.episode-box svg {
+  flex: none;
+}
+.tagbox.episode-box:focus-within,
+.tagbox.episode-box:has(.episode-trigger[data-state='open']) {
+  border-color: #be593e;
+  outline: 2px solid #be593e;
+  outline-offset: 2px;
+}
+.episode-box .episode-trigger:focus-visible,
+.episode-strip:focus-visible {
+  outline: none;
+}
+.tagbox .episode-trigger {
+  flex: 1;
+  min-width: 20px;
+  white-space: nowrap;
+  justify-content: space-between;
+  color: #827975;
+  background: white;
+  font-weight: 400;
+  padding: 2px;
+  min-height: 24px;
+  gap: 3px;
+}
+.episode-strip:not(:empty) + .episode-trigger {
+  flex: none;
+  margin-inline-start: auto;
+}
+.episode-trigger svg {
+  margin-left: auto;
+}
+.episode-menu {
+  z-index: 1000;
+  width: var(--radix-popover-trigger-width);
+  max-height: min(340px, var(--radix-popover-content-available-height));
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 10px;
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px #39281c20;
+}
+.episode-naming {
+  align-items: center;
+}
+.episode-naming-picker {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.episode-naming-picker label {
+  flex: none;
+}
+.episode-name-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  gap: 6px;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid #e1d9d1;
+  border-radius: 8px;
+  background: white;
+  white-space: nowrap;
+}
+.episode-naming:disabled :is(button, input) {
+  background: #f2efeb;
+}
+.episode-name-menu {
+  width: min(max(200px, var(--radix-popover-trigger-width)), var(--radix-popover-content-available-width));
+}
+.episode-name-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.episode-name-legend span,
+.episode-name-menu .episode-grid button[data-named='true'] {
+  background: #e4f2e4;
+  border: 1px solid #bfd9bf;
+  color: #28583b;
+}
+.episode-name-legend span {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 3px;
+}
+.episode-name-menu .episode-grid button[data-named='true'][aria-pressed='true'] {
+  border-color: #528363;
+  box-shadow: inset 0 0 0 1px #528363;
+}
+.episode-ranges {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  margin: -4px -4px 4px;
+}
+.episode-menu button {
+  background: white;
+  border-radius: 6px;
+  padding: 6px 2px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.episode-ranges button {
+  flex: none;
+  height: 28px;
+  line-height: 18px;
+  padding: 4px 5px;
+  border: 1px solid transparent;
+}
+.episode-actions {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+.episode-actions button {
+  border: 1px solid #c9bbb0;
+}
+.episode-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.episode-grid button {
+  border: 1px solid #eee9e6;
+  min-height: 34px;
+}
+.episode-menu button:hover {
+  background: #efefef;
+}
+.episode-menu button[aria-pressed='true'] {
+  background: #fce4e7;
+  color: #973445;
+  border-color: #f9cdd4;
 }

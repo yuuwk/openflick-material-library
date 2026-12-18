@@ -72,7 +72,12 @@ async function finish(run: Run, item: MaterialJobItem, id: bigint) {
     await check()
     const tags = [...new Set([...(material.tags as string[]), ...info.tags])].slice(0, 100)
     material = await db.$transaction(async (tx) => {
+      await lockProject(tx, job.dramaId)
       await ensureLease(tx, job)
+      const current = await tx.libraryMaterial.findUniqueOrThrow({
+        where: { id },
+        select: { applicableEpisodes: true },
+      })
       return tx.libraryMaterial.update({
         where: { id, processingStatus: { not: 'deleting' } },
         data: {
@@ -80,7 +85,8 @@ async function finish(run: Run, item: MaterialJobItem, id: bigint) {
           name: meta.explicitName ? material.name : info.name,
           tags,
           referenceUse: material.referenceUse ?? info.referenceUse,
-          applicableEpisodes: material.applicableEpisodes ?? info.applicableEpisodes,
+          applicableEpisodes:
+            current.applicableEpisodes ?? (material.applicableEpisodes ? null : info.applicableEpisodes),
           usableRanges: [],
           processingStatus: 'vector',
         },
@@ -252,7 +258,7 @@ async function importEntry(run: Run, entry: Entry, item: MaterialJobItem, dir: s
             technical,
             ossKey: record(ossKey),
             type: record(input.type),
-            applicableEpisodes: input.applicableEpisodes || '-1',
+            applicableEpisodes: input.applicableEpisodes,
             materialIds: input.materialIds,
           },
         })

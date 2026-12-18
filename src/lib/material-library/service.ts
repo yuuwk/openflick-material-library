@@ -145,6 +145,7 @@ export async function resources(request: Request, dramaId: bigint, entity: boole
   if (path.length === 1 && path[0] === 'batch' && method === 'PATCH' && !entity) {
     const input = bulkPatchSchema.parse(await body(request))
     await db.$transaction(async (tx) => {
+      await lockProject(tx, dramaId)
       const changed = await tx.libraryMaterial.updateMany({
         where: { id: { in: input.ids }, dramaId, processingStatus: 'completed' },
         data: input.changes,

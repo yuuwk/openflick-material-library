@@ -7,9 +7,23 @@ import { lockProject } from './material-library/relations'
 import { config } from './config'
 import { nameSchema, pageParams } from './material-library/contracts'
 import { nextId } from './snowflake'
+const episodeName = z.string().trim().max(80)
+export const episodeNamesSchema = z
+  .record(z.string().regex(/^[1-9]\d{0,2}$/), episodeName.min(1))
+  .describe('分集名称，键为集号，空对象清除全部名称')
+
 export const project = z
   .object({
     name: nameSchema,
+    episodeCount: z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .nullable()
+      .optional()
+      .describe('项目预设集数，传 null 清除预设'),
+    episodeNames: episodeNamesSchema.optional(),
     remark: z.string().trim().max(10000).nullable().optional().describe('项目备注，传 null 清空'),
   })
   .strict()
@@ -18,17 +32,32 @@ export const project = z
 // trimmed name across Web processes, including concurrent creates and renames.
 async function saveProject(input: z.infer<typeof project>, id?: bigint) {
   return db.$transaction(async (tx) => {
-    if (id !== undefined) {
-      await lockProject(tx, id)
-      const existing = record(await tx.libraryDrama.findUnique({ where: { id }, select: { name: true } }))
-      if (existing.name === input.name) return tx.libraryDrama.update({ where: { id }, data: input })
+    if (id !== undefined) await lockProject(tx, id)
+    const existing =
+      id === undefined
+        ? undefined
+        : record(
+            await tx.libraryDrama.findUnique({
+              where: { id },
+              select: { name: true, episodeCount: true, episodeNames: true },
+            }),
+          )
+    if (existing?.name !== input.name) {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${input.name}, 0))`
+      if (await tx.libraryDrama.findFirst({ where: { name: input.name }, select: { id: true } }))
+        throw new ApiError('项目名称已存在，请使用其他名称', 409)
     }
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${input.name}, 0))`
-    if (await tx.libraryDrama.findFirst({ where: { name: input.name }, select: { id: true } }))
-      throw new ApiError('项目名称已存在，请使用其他名称', 409)
+    const count = input.episodeCount === undefined ? existing?.episodeCount : input.episodeCount
+    const names = input.episodeNames ?? episodeNamesSchema.parse(existing?.episodeNames ?? {})
+    const episodeNames = Object.fromEntries(
+      Object.entries(names).filter(([number]) => Number(number) <= (count ?? 0)),
+    )
+    if (input.episodeNames && Object.keys(input.episodeNames).length !== Object.keys(episodeNames).length)
+      throw new ApiError('集数命名必须在项目预设集数范围内', 400)
+    const data = { ...input, episodeNames }
     return id === undefined
-      ? tx.libraryDrama.create({ data: { id: nextId(), ...input } })
-      : tx.libraryDrama.update({ where: { id }, data: input })
+      ? tx.libraryDrama.create({ data: { id: nextId(), ...data } })
+      : tx.libraryDrama.update({ where: { id }, data })
   })
 }
 
@@ -37,43 +66,32 @@ async function projectEpisodes(ids: bigint[]) {
   const result = new Map<string, { episode: number; count: number }[]>()
   if (!ids.length) return result
   const rows = await db.$queryRaw<ProjectEpisodeRow[]>`
-    WITH project_episode AS (
-      SELECT DISTINCT material.drama_id, e.episode FROM library_material material
-      CROSS JOIN LATERAL unnest(string_to_array(material.applicable_episodes, ',')) AS e(episode)
-      WHERE material.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
-      UNION
-      SELECT DISTINCT asset.drama_id, e.episode FROM library_entity asset
-      CROSS JOIN LATERAL unnest(string_to_array(asset.applicable_episodes, ',')) AS e(episode)
-      WHERE asset.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
-    ), episode_item AS (
-      SELECT material.drama_id, e.episode, 'material' AS source, material.id
-      FROM library_material material
-      CROSS JOIN LATERAL unnest(string_to_array(material.applicable_episodes, ',')) AS e(episode)
-      WHERE material.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
-      UNION
-      SELECT asset.drama_id, e.episode, 'entity' AS source, asset.id
-      FROM library_entity asset
-      CROSS JOIN LATERAL unnest(string_to_array(asset.applicable_episodes, ',')) AS e(episode)
-      WHERE asset.drama_id IN (${Prisma.join(ids)}) AND e.episode ~ '^[1-9][0-9]{0,5}$'
+    WITH entries AS (
+      SELECT drama_id, applicable_episodes FROM library_material WHERE drama_id IN (${Prisma.join(ids)})
       UNION ALL
-      SELECT material.drama_id, p.episode, 'material', material.id
-      FROM library_material material
-      JOIN project_episode p ON p.drama_id = material.drama_id
-      WHERE material.drama_id IN (${Prisma.join(ids)}) AND material.applicable_episodes = '-1'
-      UNION ALL
-      SELECT asset.drama_id, p.episode, 'entity', asset.id
-      FROM library_entity asset
-      JOIN project_episode p ON p.drama_id = asset.drama_id
-      WHERE asset.drama_id IN (${Prisma.join(ids)}) AND asset.applicable_episodes = '-1'
+      SELECT drama_id, applicable_episodes FROM library_entity WHERE drama_id IN (${Prisma.join(ids)})
+    ), counts AS (
+      SELECT drama_id, episode, count(*) AS total FROM entries
+      CROSS JOIN LATERAL unnest(string_to_array(applicable_episodes, ',')) AS e(episode)
+      WHERE episode = '-1' OR episode ~ '^[1-9][0-9]{0,5}'
+      GROUP BY drama_id, episode
+    ), numbers AS (
+      SELECT id AS drama_id, generate_series(1, episode_count)::text AS episode
+      FROM library_drama WHERE id IN (${Prisma.join(ids)})
+      UNION
+      SELECT drama_id, episode FROM counts WHERE episode <> '-1'
     )
-    SELECT drama_id, episode, COUNT(*)::integer AS count
-    FROM episode_item
-    GROUP BY drama_id, episode
-    ORDER BY drama_id, episode::integer
+    SELECT n.drama_id, n.episode, (COALESCE(c.total,0) + COALESCE(a.total,0))::integer AS count
+    FROM numbers n
+    LEFT JOIN counts c USING (drama_id, episode)
+    LEFT JOIN counts a ON a.drama_id = n.drama_id AND a.episode = '-1'
+    ORDER BY n.drama_id, n.episode::integer
   `
   for (const row of rows) {
     const key = row.drama_id.toString()
-    result.set(key, [...(result.get(key) ?? []), { episode: Number(row.episode), count: Number(row.count) }])
+    const list = result.get(key) ?? []
+    list.push({ episode: Number(row.episode), count: row.count })
+    result.set(key, list)
   }
   return result
 }
@@ -111,6 +129,27 @@ export const projectMembers = z
     userIds: z.array(z.string().min(1).max(64)).max(10000).describe('完整授权名单，空数组清空全部授权'),
   })
   .strict()
+export const episodeRename = z
+  .object({
+    episode: z.number().int().min(1).max(500).describe('预设范围内的分集编号'),
+    name: episodeName.describe('分集名称，空字符串移除名称'),
+  })
+  .strict()
+
+export async function renameEpisode(request: Request, user: User, id: bigint) {
+  admin(user)
+  const { episode, name } = episodeRename.parse(await body(request))
+  return db.$transaction(async (tx) => {
+    await lockProject(tx, id)
+    const project = record(await tx.libraryDrama.findUnique({ where: { id } }))
+    if (!project.episodeCount || episode > project.episodeCount)
+      throw new ApiError('只能为项目预设范围内的集数命名', 400)
+    const episodeNames = episodeNamesSchema.parse(project.episodeNames)
+    if (name) episodeNames[episode] = name
+    else delete episodeNames[episode]
+    return json(await tx.libraryDrama.update({ where: { id }, data: { episodeNames } }))
+  })
+}
 export async function projectSettings(request: Request, user: User, id: bigint, action?: string) {
   if (!action && request.method === 'GET')
     return json(await db.libraryDrama.findUniqueOrThrow({ where: { id } }))

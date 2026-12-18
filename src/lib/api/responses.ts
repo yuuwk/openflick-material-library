@@ -27,6 +27,8 @@ export const project = z
   .object({
     id,
     name: text.describe('对外显示的名称'),
+    episodeCount: z.number().int().min(1).max(500).nullable().describe('项目预设集数'),
+    episodeNames: z.record(text).describe('以集号为键的分集名称'),
     remark: text.nullable().describe('备注信息'),
     createdAt: time.describe('创建时间，ISO 8601 格式'),
     updatedAt: time.describe('最后修改时间，ISO 8601 格式'),
@@ -34,6 +36,10 @@ export const project = z
   .openapi('Project')
 export const projects = page(
   project.extend({
+    episodes: z.array(z.object({
+      episode: z.number().int().positive().describe('分集编号'),
+      count: count.describe('适用的物料与资产总数，包含全集'),
+    })).describe('预设分集及已使用的分集'),
     _count: z
       .object({ materials: count.describe('项目内的物料数量'), entities: count.describe('项目内的资产数量') })
       .describe('重新核对删除范围所需的记录数量'),
@@ -110,7 +116,7 @@ export const entity = file
   .extend({
     type: entitySchema.shape.type.describe('资产类别，character 角色、scene 场景、prop 道具'),
     materialIds: text.describe('按顺序关联的物料 ID，以英文逗号分隔'),
-    applicableEpisodes: text.describe('适用集数，以英文逗号分隔，-1 表示全集'),
+    applicableEpisodes: text.nullable().describe('适用集数，以英文逗号分隔，-1 表示全集'),
   })
   .openapi('Asset')
 export const detail = entity.extend({ materials: material.array().describe('按关联顺序返回的物料详情') })

@@ -10,6 +10,8 @@ datasource db {
 model LibraryDrama {
   id          BigInt                   @id
   name        String                   @db.VarChar(255)
+  episodeCount Int? @map("episode_count")
+  episodeNames Json @default("{}") @map("episode_names")
   remark      String?
   createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -98,7 +100,7 @@ model LibraryEntity {
   technical          Json         @default("{}")
   materialIds        String       @default("") @map("material_ids")
   tags               Json         @default("[]")
-  applicableEpisodes String       @default("-1") @map("applicable_episodes")
+  applicableEpisodes String?      @default("-1") @map("applicable_episodes")
   status             Int          @default(0)
   remark             String?
   sourceType         String       @default("upload") @map("source_type")
