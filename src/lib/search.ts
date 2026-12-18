@@ -59,15 +59,19 @@ export const searchInput = optimizationInput
     optimize: z.boolean().optional().describe('旧参数，请省略。传 true 返回 409，请先调用优化接口'),
   })
   .strict()
-const downloadInput = z
+export const downloadInput = z
   .object({
-    kind: z.enum(['image', 'video']),
-    url: z.string().max(8192),
-    name: z.string().max(255).default('download'),
+    kind: z.enum(['image', 'video']).describe('直链下载的媒体类型，image 图片、video 视频'),
+    url: z.string().max(8192).describe('搜索结果中的公开图片或视频直链'),
+    name: z.string().max(255).default('download').describe('建议的下载文件名，扩展名按实际媒体类型补齐'),
   })
   .strict()
-const candidateDownloadInput = z
-  .object({ dramaId: idSchema, historyId: idSchema, index: z.number().int().min(0).max(99) })
+export const candidateDownloadInput = z
+  .object({
+    dramaId: idSchema.describe('下载任务所属的已授权项目 ID'),
+    historyId: idSchema.describe('当前用户的视频搜索记录 ID'),
+    index: z.number().int().min(0).max(99).describe('视频在搜索结果中的下标，从 0 开始'),
+  })
   .strict()
 const responseSchema = z.object({
   images: z

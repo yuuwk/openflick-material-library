@@ -20,7 +20,7 @@ import {
 import { resources, entityPatch, removeInput, processInput } from '../material-library/service'
 import { enqueue, listJobs, controlJob, jobStatus, historyImport } from '../material-library/jobs'
 import { tags, queryMaterials, materialFilters, entityFilters } from '../material-library/list'
-import { search, optimizationInput, searchInput } from '../search'
+import { search, optimizationInput, searchInput, candidateDownloadInput, downloadInput } from '../search'
 import { usage } from './usage'
 import * as out from './responses'
 
@@ -65,6 +65,7 @@ const materials = projectPath + '/materials'
 const entities = projectPath + '/entities'
 const searchExample = { kind: 'image', query: '三十年代上海街景' }
 const exampleId = '125942981793550336'
+const downloadJobId = idSchema.describe('本人发起的视频下载任务 ID')
 
 // Routing and the generated OpenAPI operations share these method/path pairs and handlers.
 const routes = {
@@ -305,6 +306,56 @@ const routes = {
     description:
       '仅返回本人历史记录的摘要，按时间倒序排列。需要候选列表时使用历史 ID 读取详情，不必再次发起计费搜索。',
     queryExample: { page: 1, pageSize: 10 },
+  }),
+  latestSearch: route(
+    'get',
+    '/search/latest',
+    '在线搜索',
+    '读取某类最近一次搜索',
+    online,
+    z.object({ row: out.results.nullable().describe('本人最近一次搜索及候选结果，无记录时为 null') }),
+    {
+      query: optimizationInput.pick({ kind: true }),
+      queryExample: { kind: 'video' },
+      description: '按搜索类型恢复本人最近一次结果，不会重新调用搜索服务。',
+    },
+  ),
+  startSearchDownload: route(
+    'post',
+    '/search/download',
+    '在线搜索',
+    '提交视频下载任务',
+    online,
+    z.object({ jobId: downloadJobId }),
+    {
+      status: 202,
+      body: candidateDownloadInput,
+      example: { dramaId: exampleId, historyId: '125942981793550340', index: 0 },
+      description: '从本人搜索结果选择视频，需有项目访问权限。仅临时下载，不入库。用返回的 jobId 查询进度。',
+    },
+  ),
+  searchDownloadStatus: route(
+    'get',
+    '/search/download-status',
+    '在线搜索',
+    '查询视频下载进度',
+    online,
+    z.object({
+      status: jobStatus.exclude(['all']).describe('下载任务的当前状态'),
+      error: z.string().nullable().describe('下载失败原因，无错误时为 null'),
+      ready: z.boolean().describe('任务已完成且临时文件仍可下载'),
+    }),
+    {
+      query: z.object({ jobId: downloadJobId }),
+      queryExample: { jobId: '125942981793550341' },
+      description: '仅查询本人在可访问项目中创建的任务。ready 为 true 时用同一 jobId 获取下载文件。',
+    },
+  ),
+  downloadSearch: route('get', '/search/download', '在线搜索', '下载搜索结果文件', online, z.null(), {
+    query: downloadInput.extend({ jobId: downloadJobId }).partial(),
+    queryExample: { jobId: '125942981793550341' },
+    description:
+      '浏览器可传 jobId 跳转到就绪的临时文件，未就绪时返回 409。直链下载请改传 kind 和 url，可选 name，响应为文件流。',
   }),
   getSearch: route('get', '/search/{historyId}', '在线搜索', '读取本人搜索记录及结果', online, out.results, {
     description: '查看本人指定搜索的原始需求、实际搜索词和候选结果。选择候选入库时保留原始下标，从 0 开始。',

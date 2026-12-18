@@ -231,6 +231,19 @@ fixture(async (db, startWorker) => {
   await wait(await user(root + '/import', 'POST', request, 202))
   assert.equal((await user(root + '/materials?kind=link')).total, 2)
   const pictures = await user('/search', 'POST', { query: '制服', kind: 'image' })
+  assert.equal((await user('/search/latest?kind=image')).row.id, pictures.id)
+  assert.equal((await api('/search/latest?kind=image')).row, null)
+  const original = await fetch(
+    base +
+      '/material-library/api/search/download?kind=image&url=' +
+      encodeURIComponent(pictures.results[0].url),
+    {
+      headers: { cookie: 'auth-token=u1' },
+    },
+  )
+  assert.equal(original.status, 200)
+  assert.equal(original.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await original.arrayBuffer()), pic)
   await wait(
     await user(
       root + '/import',
@@ -243,6 +256,7 @@ fixture(async (db, startWorker) => {
   assert.equal(remoteImage.createdBy, '小林')
   assert.equal(remoteImage.sourceUrl, 'https://example.org/scene.jpg')
   assert.equal(remoteImage.searchKeyword, '制服')
+  sample('commons.mp4', '0x366f4a')
   const videos = await user('/search', 'POST', { query: '老上海', kind: 'video' })
   assert.equal(videos.results.length, 10)
   assert.equal(calls.search, 4, '国外不足后自动进行一轮国内检索')

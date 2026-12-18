@@ -57,6 +57,11 @@ const pathLabels: Record<string, string> = {
   historyId: '本人的搜索记录',
   jobId: '入库或处理任务',
 }
+const redirectResponse = {
+  description: '跳转至原件',
+  headers: { Location: { description: '短期签名地址', schema: { type: 'string' as const, format: 'uri' } } },
+}
+const binary = { schema: { type: 'string' as const, format: 'binary' } }
 export function toolExamples(op: (typeof operations)[number]) {
   const method = op.method.toUpperCase()
   const path = op.path.replace(/\{(\w+)\}/g, (_, name: string) => pathValues[name])
@@ -77,6 +82,12 @@ export function toolExamples(op: (typeof operations)[number]) {
       body: JSON.parse(optionsMeta.example),
     })
   if (op.operationId === 'listProjectJobs') examples.push({ method, path, query: { watch: '1' } })
+  if (op.operationId === 'downloadSearch')
+    examples.push({
+      method,
+      path,
+      query: { kind: 'image', url: 'https://example.org/scene.jpg', name: '上海街景' },
+    })
   return examples
 }
 
@@ -104,6 +115,7 @@ export function generateDocument(operationId?: string) {
   )
   for (const op of selected) {
     const status = op.status ?? 200
+    const mediaDownload = op.operationId === 'downloadSearch'
     const samples = toolExamples(op)
       .map((value) => '\n\n```json\n' + JSON.stringify(value, null, 2) + '\n```')
       .join('')
@@ -126,7 +138,12 @@ export function generateDocument(operationId?: string) {
       operationId: op.operationId,
       tags: [op.tag],
       summary: op.summary,
-      description: op.description + '\n\n**客户端工具调用示例**（请替换示例 ID 和文件名）' + samples,
+      description:
+        op.description +
+        (mediaDownload
+          ? '\n\n**浏览器 HTTP 请求示例**（请替换示例参数）'
+          : '\n\n**客户端工具调用示例**（请替换示例 ID 和文件名）') +
+        samples,
       request: {
         params: z.object(Object.fromEntries(pathParams)),
         query: queryParams ? z.object(Object.fromEntries(queryParams)) : undefined,
@@ -143,16 +160,17 @@ export function generateDocument(operationId?: string) {
       responses: {
         [status]:
           status === 302
-            ? {
-                description: '跳转至原件',
-                headers: {
-                  Location: { description: '短期签名地址', schema: { type: 'string', format: 'uri' } },
+            ? redirectResponse
+            : mediaDownload
+              ? {
+                  description: '直链下载的图片或视频文件流',
+                  content: { 'image/*': binary, 'video/*': binary, 'application/octet-stream': binary },
+                }
+              : {
+                  description: status === 202 ? '已排队，尚未完成' : status === 201 ? '已创建' : '成功',
+                  content: { 'application/json': { schema: op.output } },
                 },
-              }
-            : {
-                description: status === 202 ? '已排队，尚未完成' : status === 201 ? '已创建' : '成功',
-                content: { 'application/json': { schema: op.output } },
-              },
+        ...(mediaDownload ? { 302: redirectResponse } : {}),
         ...failures,
       },
     })

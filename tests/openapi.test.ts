@@ -67,6 +67,11 @@ test('OpenAPI 覆盖每条业务路由，单接口文档含完整引用，示例
   assert.ok(upload['application/json'])
   assert.equal(upload['multipart/form-data'].schema.properties.file.format, 'binary')
   assert.ok(paths['/dramas/{dramaId}/entities/{entityId}/download'].get.responses['302'].headers.Location)
+  assert.ok(paths['/search/latest'].get.responses['200'])
+  assert.ok(paths['/search/download'].post.responses['202'])
+  assert.ok(paths['/search/download-status'].get.responses['200'])
+  assert.ok(paths['/search/download'].get.responses['200'].content['image/*'])
+  assert.ok(paths['/search/download'].get.responses['302'].headers.Location)
   const create = paths['/dramas'].post.requestBody.content['application/json'].schema
   assert.equal(create.properties.name.maxLength, 255)
   assert.deepEqual(create.required, ['name'])
