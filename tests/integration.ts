@@ -319,7 +319,8 @@ fixture(async (db, startWorker) => {
   assert.ok(objects.has('/material-center/downloads/' + directDownload.jobId + '.mp4'))
   assert.equal((await user(root + '/materials')).total, materialsBeforeDirectDownload)
   assert.equal(calls.inventory, beforePlatformInventory + 1)
-  const index = videos.results.findIndex((v: { kind: string }) => v.kind === 'video')
+  const index = videos.results.indexOf(extracted)
+  assert.equal(extracted.title, '上海城市记忆', '搜索结果的标题无需包含文件扩展名')
   await wait(
     await user(
       root + '/import',

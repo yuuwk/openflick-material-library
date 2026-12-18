@@ -303,7 +303,9 @@ async function processOne(run: Run, entry: Entry, root: string) {
   })
   if (done.includes(item.status)) return
   await check()
-  const unsupported = entry.supported === false || (run.input.target === 'entities' && !mediaKind(entry.name))
+  // 搜索条目名称是展示标题，下载后由 importEntry 按实际文件校验类型。
+  const unsupported =
+    entry.supported === false || (run.input.target === 'entities' && !entry.result && !mediaKind(entry.name))
   if (unsupported) {
     await db.materialJobItem.update({
       where: { id: item.id },
