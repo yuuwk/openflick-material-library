@@ -30,13 +30,14 @@ export const idsSchema = z
   .strict()
 export const rightsSchema = z
   .object({
-    license: z.string().max(255).optional(),
-    licenseUrl: z.string().max(2048).url().optional(),
-    artist: z.string().max(2000).optional(),
-    credit: z.string().max(3000).optional(),
-    attribution: z.string().max(3000).optional(),
+    license: z.string().max(255).optional().describe('授权许可证名称'),
+    licenseUrl: z.string().max(2048).url().optional().describe('授权许可证链接'),
+    artist: z.string().max(2000).optional().describe('素材作者或权利人'),
+    credit: z.string().max(3000).optional().describe('素材来源或版权归属'),
+    attribution: z.string().max(3000).optional().describe('使用时需要保留的署名文本'),
   })
   .strict()
+  .describe('来源素材的授权与署名信息')
 export type MediaRights = z.infer<typeof rightsSchema>
 export const materialIdsSchema = z
   .string()
@@ -227,6 +228,7 @@ export const archiveEntrySchema = z
       .string()
       .min(1)
       .max(500)
+      .describe('ZIP 内的相对文件路径')
       .refine(isSafeArchiveEntryName, 'ZIP 相对路径不安全')
       .refine(isUploadableFile, 'ZIP 包含不支持的文件格式'),
     ...importFields,
@@ -238,7 +240,12 @@ export const importSchema = z
     target: z.enum(['materials', 'entities']).describe('入库位置，materials 物料库、entities 资产库'),
     ...importFields,
     materialIds: materialIdsSchema.default(''),
-    archiveEntries: z.array(archiveEntrySchema).min(1).max(500).optional(),
+    archiveEntries: z
+      .array(archiveEntrySchema)
+      .min(1)
+      .max(500)
+      .optional()
+      .describe('ZIP 内每个文件的独立入库配置，最多 500 项'),
   })
   .strict()
   .superRefine((input, ctx) => {

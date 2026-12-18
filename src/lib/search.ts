@@ -27,18 +27,24 @@ export const resultSchema = z.object({
   url: z.string().url().describe('候选的媒体或网页地址'),
   kind: z.enum(['image', 'video', 'link']).describe('候选类型，image 图片、video 视频、link 网页链接'),
   sourcePageUrl: z.string().url().optional().describe('媒体所在的网页地址'),
-  acquisition: z.enum(['direct', 'commons', 'platform']).optional(),
-  provider: z.enum(['tavily', 'commons']).optional(),
-  verification: z.enum(['pending', 'verified', 'rejected']).optional(),
-  searchScore: z.number().min(0).max(1).optional(),
-  channel: z.string().max(255).optional(),
-  tags: z.array(z.string().max(100)).max(20).optional(),
-  chapters: z.array(z.string().max(255)).max(20).optional(),
-  durationSeconds: z.number().int().nonnegative().max(86400).optional(),
-  evidenceLevel: z.enum(['title', 'snippet', 'metadata', 'transcript']).optional(),
-  relevanceScore: z.number().min(0).max(1).optional(),
-  relevanceReason: z.string().max(200).optional(),
-  rights: rightsSchema.optional(),
+  acquisition: z
+    .enum(['direct', 'commons', 'platform'])
+    .optional()
+    .describe('媒体获取方式，direct 直链、commons 历史兼容、platform 平台页面'),
+  provider: z.enum(['tavily', 'commons']).optional().describe('搜索结果来源'),
+  verification: z.enum(['pending', 'verified', 'rejected']).optional().describe('视频可访问性验证状态'),
+  searchScore: z.number().min(0).max(1).optional().describe('搜索引擎返回的相关度分数'),
+  channel: z.string().max(255).optional().describe('视频发布频道或账号'),
+  tags: z.array(z.string().max(100)).max(20).optional().describe('视频平台返回的主题标签'),
+  chapters: z.array(z.string().max(255)).max(20).optional().describe('视频章节标题'),
+  durationSeconds: z.number().int().nonnegative().max(86400).optional().describe('视频时长，单位为秒'),
+  evidenceLevel: z
+    .enum(['title', 'snippet', 'metadata', 'transcript'])
+    .optional()
+    .describe('内容相关性证据等级'),
+  relevanceScore: z.number().min(0).max(1).optional().describe('语义复核后的相关性分数'),
+  relevanceReason: z.string().max(200).optional().describe('相关性判断理由'),
+  rights: rightsSchema.optional().describe('来源素材的授权与署名信息'),
 })
 export type SearchResult = z.infer<typeof resultSchema>
 export const optimizationInput = z
